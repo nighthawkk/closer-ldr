@@ -25,6 +25,7 @@ import {
   type StoryCardResult,
 } from '../lib/storyCard';
 import { ShareStoryModal } from './ShareStoryModal';
+import { detectInstallContext } from './InstallAppModal';
 import {
   formatDayInZone,
   formatRelativeTime,
@@ -86,6 +87,7 @@ interface HomeTabProps {
   partner: UserProfile | null;
   pings: ThinkingPing[];
   onOpenPairing: () => void;
+  onOpenInstall: (platform?: 'ios' | 'android') => void;
   onNavigate: (tab: TabId) => void;
   onSendPing: (type: PingType, message: string) => Promise<void>;
   onUpdateMood: (mood: string) => Promise<void>;
@@ -107,6 +109,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   partner,
   pings,
   onOpenPairing,
+  onOpenInstall,
   onNavigate,
   onSendPing,
   onUpdateMood,
@@ -867,23 +870,33 @@ export const HomeTab: React.FC<HomeTabProps> = ({
         </div>
       )}
 
-      {/* Direct Android App Download (zero external attribution) */}
-      <a
-        href="/download/closer-ldr.apk"
-        download="Closer-Android.apk"
-        className="closer-card flex items-center justify-between rounded-3xl px-4 py-3 transition active:scale-[0.99]"
-      >
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0F4] text-[#E56B8A]">
-            <Smartphone className="h-4 w-4" />
-          </span>
-          <div>
-            <p className="text-xs font-bold text-[#34222E]">Get the Android App (.apk)</p>
-            <p className="text-[10px] text-[#7C6372]">Includes the home screen Love Note widget</p>
+      {/* Smart Install Card (iPhone Add to Home Screen + Android APK, hidden in standalone mode) */}
+      {!detectInstallContext().isStandalone && (
+        <button
+          type="button"
+          onClick={() => onOpenInstall()}
+          className="closer-card flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0F4] text-[#E56B8A]">
+              <Smartphone className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-xs font-bold text-[#34222E]">
+                {detectInstallContext().isIOS
+                  ? 'Add Closer to iPhone Home Screen'
+                  : 'Get Closer on Android & iPhone'}
+              </p>
+              <p className="text-[10px] text-[#7C6372]">
+                {detectInstallContext().isIOS
+                  ? '3 quick taps in Safari · Opens fullscreen like an app'
+                  : 'Android .apk + widget, or iPhone Home Screen'}
+              </p>
+            </div>
           </div>
-        </div>
-        <ChevronRight className="h-4 w-4 text-[#B694A6]" />
-      </a>
+          <ChevronRight className="h-4 w-4 text-[#B694A6]" />
+        </button>
+      )}
 
       <ShareStoryModal
         card={shareCard}

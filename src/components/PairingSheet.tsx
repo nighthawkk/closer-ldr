@@ -24,6 +24,7 @@ interface PairingSheetProps {
     timezone: string;
     city: string;
   }) => Promise<void>;
+  onOpenInstall?: (platform: 'ios' | 'android') => void;
   onJoinSpace: (payload: {
     inviteCode: string;
     displayName: string;
@@ -41,6 +42,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   authNotice,
   onGoogleSignIn,
   onCreateSpace,
+  onOpenInstall,
   onJoinSpace,
 }) => {
   const [mode, setMode] = useState<'create' | 'join'>('create');
@@ -409,13 +411,21 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
             )}
           </div>
         )}
-        <div className="mt-4 border-t border-[#F7E5EA] pt-3 text-center">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-[#F7E5EA] pt-3 text-center">
+          <button
+            type="button"
+            onClick={() => onOpenInstall?.('ios')}
+            className="text-[11px] font-semibold text-[#9B7A8B] underline decoration-[#E5B8C6] underline-offset-2 transition hover:text-[#C94D6E]"
+          >
+            iPhone: Add to Home Screen
+          </button>
+          <span className="text-[#E5CBD5]">·</span>
           <a
             href="/download/closer-ldr.apk"
             download="Closer-Android.apk"
             className="text-[11px] font-semibold text-[#9B7A8B] underline decoration-[#E5B8C6] underline-offset-2 transition hover:text-[#C94D6E]"
           >
-            Download Android App (.apk)
+            Android App (.apk)
           </a>
         </div>
       </div>

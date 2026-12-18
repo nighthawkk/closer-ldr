@@ -68,6 +68,7 @@ import { GamesTab } from './components/GamesTab';
 import { UsTab } from './components/UsTab';
 import { MemoriesTab } from './components/MemoriesTab';
 import { PairingSheet } from './components/PairingSheet';
+import { InstallAppModal } from './components/InstallAppModal';
 import { FloatingHearts, type HeartBurstItem } from './components/FloatingHearts';
 
 const PREVIEW_ME: UserProfile = {
@@ -204,6 +205,9 @@ export default function App() {
   const [memories, setMemories] = useState<MemoryCard[]>([]);
 
   const [pairingOpen, setPairingOpen] = useState(false);
+  const [installModal, setInstallModal] = useState<{ open: boolean; platform?: 'ios' | 'android' }>({
+    open: false,
+  });
   const [authNotice, setAuthNotice] = useState<{ message: string; needsExternalBrowser?: boolean } | null>(null);
   const [toast, setToast] = useState('');
   const [hearts, setHearts] = useState<HeartBurstItem[]>([]);
@@ -750,7 +754,7 @@ export default function App() {
   ];
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-4 pb-28">
+    <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-[max(16px,env(safe-area-inset-top))] pb-28">
       {/* Top Romantic Header */}
       <header className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
@@ -810,6 +814,7 @@ export default function App() {
             partner={activePartner}
             pings={pings}
             onOpenPairing={() => setPairingOpen(true)}
+            onOpenInstall={(platform) => setInstallModal({ open: true, platform })}
             onNavigate={setTab}
             onSendPing={handleSendPing}
             onUpdateMood={handleUpdateMood}
@@ -909,6 +914,10 @@ export default function App() {
         couple={couple}
         authNotice={authNotice}
         onGoogleSignIn={handleGoogleSignIn}
+        onOpenInstall={(platform) => {
+          setPairingOpen(false);
+          setInstallModal({ open: true, platform });
+        }}
         onCreateSpace={async (payload) => {
           await createCoupleSpace(payload);
           triggerHeartBurst('💕');
@@ -919,6 +928,13 @@ export default function App() {
           triggerHeartBurst('💗');
           showToast('Connected! Both hearts are synced.');
         }}
+      />
+
+      {/* iPhone & Android Install Guide Modal */}
+      <InstallAppModal
+        open={installModal.open}
+        initialPlatform={installModal.platform}
+        onClose={() => setInstallModal({ open: false })}
       />
     </div>
   );
