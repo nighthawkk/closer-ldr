@@ -4,6 +4,12 @@ A cute, elegant, real-time app for long-distance couples — available as both a
 
 **Live App:** [https://closer-ldr-app.cloud.run](https://closer-ldr-app.cloud.run)
 
+## 📱 Download Android App (APK)
+
+Download the latest **`closer-ldr-android.apk`** from [GitHub Releases](https://github.com/nighthawkk/closer-ldr/releases/latest) (Android 8.0+) — includes a native Jetpack Compose hub, Chrome Custom Tabs pointing to the live app, and a rotating **Closer Love Note** home screen widget.
+
+Or open [https://closer-ldr-app.cloud.run](https://closer-ldr-app.cloud.run) in Chrome on Android and tap **⋮ → Add to Home screen** to install it as a fullscreen PWA.
+
 ---
 
 ## ✨ Features

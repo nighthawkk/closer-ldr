@@ -14,7 +14,7 @@
         "coupleId": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "description": "Firestore timestamp" }
       },
-      "required": ["uid", "displayName", "timezone", "city", "mood", "updatedAt"]
+      "required": ["uid", "displayName", "photoURL", "timezone", "city", "mood", "updatedAt"]
     },
     "Couple": {
       "title": "Couple Space",

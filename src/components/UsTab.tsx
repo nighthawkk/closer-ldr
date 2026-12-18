@@ -398,13 +398,15 @@ export const UsTab: React.FC<UsTabProps> = ({
                   <p className="text-[11px] font-medium text-[#9B7A8B]">{ms.date}</p>
                   {ms.note && <p className="mt-0.5 text-xs text-[#694E5D]">{ms.note}</p>}
                 </div>
-                <button
-                  onClick={() => onDeleteMilestone(ms.id)}
-                  className="rounded-full p-1.5 text-[#B496A5] hover:text-[#C94D6E]"
-                  aria-label="Delete milestone"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {ms.createdBy === currentUid && (
+                  <button
+                    onClick={() => onDeleteMilestone(ms.id)}
+                    className="rounded-full p-1.5 text-[#B496A5] hover:text-[#C94D6E]"
+                    aria-label="Delete milestone"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             );
           })}

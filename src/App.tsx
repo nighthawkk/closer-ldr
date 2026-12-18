@@ -856,6 +856,7 @@ export default function App() {
           />
         ) : (
           <MemoriesTab
+            currentUid={fbUser?.uid || 'preview-me'}
             memories={activeMemories}
             onAddMemory={handleAddMemory}
             onDeleteMemory={handleDeleteMemory}

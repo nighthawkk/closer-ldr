@@ -4,6 +4,7 @@ import type { FrameColor, MemoryCard } from '../types';
 import { compressImageFile } from '../lib/time';
 
 interface MemoriesTabProps {
+  currentUid: string;
   memories: MemoryCard[];
   onAddMemory: (payload: {
     caption: string;
@@ -28,6 +29,7 @@ const FRAME_STYLES: Record<FrameColor, { bg: string; cover: string; dot: string 
 const STICKERS = ['💗', '🌸', '✨', '🌙', '☕', '✈️', '🧸', '📸'];
 
 export const MemoriesTab: React.FC<MemoriesTabProps> = ({
+  currentUid,
   memories,
   onAddMemory,
   onDeleteMemory,
@@ -244,13 +246,15 @@ export const MemoriesTab: React.FC<MemoriesTabProps> = ({
                     </span>
                   </div>
                 )}
-                <button
-                  onClick={() => onDeleteMemory(mem.id)}
-                  className="absolute top-2 right-2 rounded-full bg-white/85 p-1.5 text-[#8E7180] shadow-sm hover:text-[#C94D6E]"
-                  aria-label="Delete memory"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                {mem.createdBy === currentUid && (
+                  <button
+                    onClick={() => onDeleteMemory(mem.id)}
+                    className="absolute top-2 right-2 rounded-full bg-white/85 p-1.5 text-[#8E7180] shadow-sm hover:text-[#C94D6E]"
+                    aria-label="Delete memory"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="mt-3 px-1">
