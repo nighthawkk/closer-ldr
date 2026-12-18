@@ -6,5 +6,6 @@ android/.gradle/
 android/app/build/
 android/local.properties
 *.apk
+!releases/closer-ldr-android.apk
 .gradle/
 .cache/
