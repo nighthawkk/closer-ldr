@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#FFF8F5" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('closer-theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#150E15');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -31,7 +44,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#FFF8F5] text-[#34222E] antialiased selection:bg-[#FCE0E6] selection:text-[#34222E]">
+  <body class="antialiased selection:bg-[#FCE0E6] selection:text-[#34222E]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

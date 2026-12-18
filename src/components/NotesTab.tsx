@@ -10,6 +10,7 @@ interface NotesTabProps {
   spaceName: string;
   notes: LoveNote[];
   strokes: DoodleStroke[];
+  darkMode?: boolean;
   onAddNote: (text: string, color: NoteColor) => Promise<void>;
   onTogglePin: (note: LoveNote) => Promise<void>;
   onToggleLove: (note: LoveNote) => Promise<void>;
@@ -32,6 +33,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   spaceName,
   notes,
   strokes,
+  darkMode = false,
   onAddNote,
   onTogglePin,
   onToggleLove,
@@ -67,11 +69,11 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
     const w = canvas.width;
     const h = canvas.height;
-    ctx.fillStyle = '#FFFDF9';
+    ctx.fillStyle = darkMode ? '#221624' : '#FFFDF9';
     ctx.fillRect(0, 0, w, h);
 
     // Subtle dot grid
-    ctx.fillStyle = '#F2DCE3';
+    ctx.fillStyle = darkMode ? '#3D2A3F' : '#F2DCE3';
     for (let x = 20; x < w; x += 28) {
       for (let y = 20; y < h; y += 28) {
         ctx.beginPath();
@@ -82,7 +84,8 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
     const drawStroke = (s: DoodleStroke) => {
       if (!s.points || s.points.length === 0) return;
-      ctx.strokeStyle = s.color;
+      ctx.strokeStyle =
+        darkMode && s.color.toUpperCase() === '#34222E' ? '#F8ECF1' : s.color;
       ctx.lineWidth = s.size;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -100,7 +103,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
 
     localStrokes.forEach(drawStroke);
     if (activeStrokeRef.current) drawStroke(activeStrokeRef.current);
-  }, [localStrokes, view]);
+  }, [localStrokes, view, darkMode]);
 
   const getNormPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -345,7 +348,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                   className={`h-7 w-7 rounded-full border-2 transition ${
                     inkColor === color ? 'scale-110 border-[#34222E]' : 'border-white shadow-sm'
                   }`}
-                  style={{ backgroundColor: color }}
+                  style={{ backgroundColor: darkMode && color === '#34222E' ? '#F8ECF1' : color }}
                   aria-label={`Ink color ${color}`}
                 />
               ))}
@@ -361,7 +364,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
                   aria-label={`Brush size ${size}`}
                 >
                   <span
-                    className="rounded-full bg-[#34222E]"
+                    className="rounded-full bg-[#34222E] dark:bg-[#F8ECF1]"
                     style={{ width: size + 2, height: size + 2 }}
                   />
                 </button>
