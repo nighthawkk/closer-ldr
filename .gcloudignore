@@ -1,0 +1,12 @@
+.git/
+.gitignore
+.env
+.env.*
+android/
+*.apk
+.gradle/
+.android/
+node_modules/.cache/
+.cache/
+.gemini/
+*.log

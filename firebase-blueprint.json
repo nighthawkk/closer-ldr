@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Public non-PII couple member profile (no email or phone)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "city": { "type": "string", "maxLength": 80 },
+        "mood": { "type": "string", "maxLength": 40 },
+        "coupleId": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["uid", "displayName", "timezone", "city", "mood", "updatedAt"]
+    },
+    "Couple": {
+      "title": "Couple Space",
+      "description": "Shared space uniting two partners",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "inviteCode": { "type": "string", "maxLength": 12 },
+        "memberIds": { "type": "array", "maxItems": 2 },
+        "reunionTitle": { "type": "string", "maxLength": 80 },
+        "reunionDate": { "type": "string", "maxLength": 40 },
+        "anniversaryDate": { "type": "string", "maxLength": 40 },
+        "lastHugDate": { "type": "string", "maxLength": 40 },
+        "lastHugNote": { "type": "string", "maxLength": 80 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["coupleId", "name", "inviteCode", "memberIds", "reunionTitle", "reunionDate", "anniversaryDate", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CoupleInvite": {
+      "title": "Couple Invite",
+      "description": "Server-only mapping from 6-char invite code to coupleId",
+      "type": "object",
+      "properties": {
+        "coupleId": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["coupleId", "createdBy", "createdAt"]
+    },
+    "LoveNote": {
+      "title": "Love Note",
+      "description": "Shared sticky note in the couple space",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 600 },
+        "color": { "type": "string", "maxLength": 20 },
+        "pinned": { "type": "boolean" },
+        "lovedBy": { "type": "array", "maxItems": 2 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["authorId", "authorName", "text", "color", "pinned", "lovedBy", "createdAt", "updatedAt"]
+    },
+    "DoodleCanvas": {
+      "title": "Live Doodle Canvas",
+      "description": "Shared live drawing canvas strokes serialized as JSON",
+      "type": "object",
+      "properties": {
+        "strokesJson": { "type": "string", "maxLength": 120000 },
+        "lastEditedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["strokesJson", "lastEditedBy", "updatedAt"]
+    },
+    "ThinkingPing": {
+      "title": "Thinking of You Ping",
+      "description": "One-tap cute nudge between partners",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 20 },
+        "message": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["senderId", "senderName", "type", "message", "createdAt"]
+    },
+    "CoupleGame": {
+      "title": "Couple Mini-Game",
+      "description": "Server-adjudicated live game (tictactoe, connect4, wyr)",
+      "type": "object",
+      "properties": {
+        "gameType": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "maxLength": 20 },
+        "mode": { "type": "string", "maxLength": 20 },
+        "player1Id": { "type": "string", "maxLength": 128 },
+        "player2Id": { "type": "string", "maxLength": 128 },
+        "turn": { "type": "string", "maxLength": 128 },
+        "boardState": { "type": "array", "maxItems": 42 },
+        "promptIndex": { "type": "number" },
+        "answers": { "type": "object" },
+        "winner": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["gameType", "status", "mode", "player1Id", "player2Id", "turn", "winner", "createdBy", "createdAt", "updatedAt"]
+    },
+    "DailyPrompt": {
+      "title": "Daily Prompt",
+      "description": "Server-written daily couple question and secret answers map",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 20 },
+        "promptText": { "type": "string", "maxLength": 240 },
+        "answers": { "type": "object" },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["dateKey", "promptText", "answers", "updatedAt"]
+    },
+    "Milestone": {
+      "title": "Milestone",
+      "description": "Important relationship date or upcoming event",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "icon": { "type": "string", "maxLength": 20 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["title", "date", "icon", "note", "createdBy", "createdAt"]
+    },
+    "BucketItem": {
+      "title": "Bucket List Item",
+      "description": "Shared date idea, movie to watch, cafe, or meetup plan",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 20 },
+        "completed": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["title", "category", "completed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MemoryCard": {
+      "title": "Polaroid Memory Card",
+      "description": "Saved Polaroid memory card with caption and optional compressed photo",
+      "type": "object",
+      "properties": {
+        "caption": { "type": "string", "maxLength": 200 },
+        "dateLabel": { "type": "string", "maxLength": 30 },
+        "location": { "type": "string", "maxLength": 60 },
+        "mood": { "type": "string", "maxLength": 30 },
+        "frameColor": { "type": "string", "maxLength": 20 },
+        "imageData": { "type": "string", "maxLength": 180000 },
+        "sticker": { "type": "string", "maxLength": 16 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore timestamp" }
+      },
+      "required": ["caption", "dateLabel", "location", "mood", "frameColor", "imageData", "sticker", "createdBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Non-PII partner profile documents"
+    },
+    "/couples/{coupleId}": {
+      "schema": "Couple",
+      "description": "Shared couple space metadata"
+    },
+    "/couple_invites/{inviteCode}": {
+      "schema": "CoupleInvite",
+      "description": "Server-only invite code index"
+    },
+    "/couples/{coupleId}/notes/{noteId}": {
+      "schema": "LoveNote",
+      "description": "Real-time shared sticky notes"
+    },
+    "/couples/{coupleId}/doodles/{doodleId}": {
+      "schema": "DoodleCanvas",
+      "description": "Shared live drawing canvas"
+    },
+    "/couples/{coupleId}/pings/{pingId}": {
+      "schema": "ThinkingPing",
+      "description": "Real-time Thinking of You pings"
+    },
+    "/couples/{coupleId}/games/{gameId}": {
+      "schema": "CoupleGame",
+      "description": "Server-adjudicated live mini-games"
+    },
+    "/couples/{coupleId}/daily_prompts/{dateKey}": {
+      "schema": "DailyPrompt",
+      "description": "Server-written daily prompt answers"
+    },
+    "/couples/{coupleId}/milestones/{milestoneId}": {
+      "schema": "Milestone",
+      "description": "Relationship milestones timeline"
+    },
+    "/couples/{coupleId}/bucket_items/{itemId}": {
+      "schema": "BucketItem",
+      "description": "Shared bucket list and watchlist"
+    },
+    "/couples/{coupleId}/memories/{memoryId}": {
+      "schema": "MemoryCard",
+      "description": "Polaroid memory jar cards"
+    }
+  }
+}

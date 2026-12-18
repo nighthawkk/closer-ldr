@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "melodic-wares-wskhn",
+    "production": "melodic-wares-wskhn"
+  }
+}

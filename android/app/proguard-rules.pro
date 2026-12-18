@@ -1,0 +1,1 @@
+# Closer Android ProGuard rules

@@ -1,0 +1,920 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  addDoc,
+  arrayRemove,
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  Home,
+  StickyNote,
+  Gamepad2,
+  Heart,
+  Camera,
+  Sparkles,
+  LogOut,
+  Users,
+} from 'lucide-react';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
+import {
+  createCoupleSpace,
+  createGame,
+  joinCoupleSpace,
+  submitDailyPrompt,
+  submitGameMove,
+} from './lib/api';
+import { guessBrowserTimezone, shortCityFromTz } from './lib/time';
+import { getDailyPromptForDate, getTodayDateKey } from './data/prompts';
+import type {
+  BucketCategory,
+  BucketItem,
+  Couple,
+  CoupleGame,
+  DailyPrompt,
+  DoodleStroke,
+  FrameColor,
+  GameType,
+  LoveNote,
+  MemoryCard,
+  Milestone,
+  MilestoneIcon,
+  NoteColor,
+  PingType,
+  TabId,
+  ThinkingPing,
+  UserProfile,
+} from './types';
+import { HomeTab } from './components/HomeTab';
+import { NotesTab } from './components/NotesTab';
+import { GamesTab } from './components/GamesTab';
+import { UsTab } from './components/UsTab';
+import { MemoriesTab } from './components/MemoriesTab';
+import { PairingSheet } from './components/PairingSheet';
+import { FloatingHearts, type HeartBurstItem } from './components/FloatingHearts';
+
+const PREVIEW_ME: UserProfile = {
+  uid: 'preview-me',
+  displayName: 'You',
+  photoURL: '',
+  timezone: guessBrowserTimezone(),
+  city: shortCityFromTz(guessBrowserTimezone()),
+  mood: 'Missing you',
+};
+
+const PREVIEW_PARTNER: UserProfile = {
+  uid: 'preview-partner',
+  displayName: 'Your Love',
+  photoURL: '',
+  timezone: 'Europe/London',
+  city: 'London',
+  mood: 'Cozy',
+};
+
+const PREVIEW_NOTES: LoveNote[] = [
+  {
+    id: 'p1',
+    authorId: 'preview-partner',
+    authorName: 'Your Love',
+    text: 'Counting down every sunrise until I finally get to steal your hoodie again 💕',
+    color: 'blush',
+    pinned: true,
+    lovedBy: ['preview-me'],
+  },
+  {
+    id: 'p2',
+    authorId: 'preview-me',
+    authorName: 'You',
+    text: 'Movie night at 9 PM tonight? I promise not to fall asleep before the ending!',
+    color: 'butter',
+    pinned: false,
+    lovedBy: ['preview-partner'],
+  },
+  {
+    id: 'p3',
+    authorId: 'preview-partner',
+    authorName: 'Your Love',
+    text: 'Sending you a giant hug and a virtual iced latte right through this screen.',
+    color: 'lavender',
+    pinned: false,
+    lovedBy: [],
+  },
+];
+
+const PREVIEW_MILESTONES: Milestone[] = [
+  {
+    id: 'm1',
+    title: 'First late-night call',
+    date: '2025-02-14',
+    icon: 'heart',
+    note: 'We talked until both of our phones hit 2% battery.',
+    createdBy: 'preview-me',
+  },
+  {
+    id: 'm2',
+    title: 'Our next airport hug',
+    date: new Date(Date.now() + 28 * 86400000).toISOString().slice(0, 10),
+    icon: 'plane',
+    note: 'Counting every single day down together.',
+    createdBy: 'preview-me',
+  },
+];
+
+const PREVIEW_BUCKET: BucketItem[] = [
+  { id: 'b1', title: 'Studio Ghibli marathon on video call', category: 'watch', completed: false, createdBy: 'preview-me' },
+  { id: 'b2', title: 'Cook the same pasta recipe together', category: 'date', completed: true, createdBy: 'preview-partner' },
+  { id: 'b3', title: 'Golden-hour coffee walk on our next meetup', category: 'meetup', completed: false, createdBy: 'preview-me' },
+  { id: 'b4', title: 'Try strawberry matcha & pastries together', category: 'food', completed: false, createdBy: 'preview-partner' },
+];
+
+const PREVIEW_MEMORIES: MemoryCard[] = [
+  {
+    id: 'mem1',
+    caption: 'Rainy Sunday FaceTime with matching mugs',
+    dateLabel: 'Last Sunday',
+    location: 'On video call',
+    mood: 'Cozy Night',
+    frameColor: 'blush',
+    imageData: '',
+    sticker: '☕',
+    createdBy: 'preview-me',
+  },
+  {
+    id: 'mem2',
+    caption: 'Same glowing moon, two different cities',
+    dateLabel: 'Oct 18',
+    location: 'Under the stars',
+    mood: 'Dreamy',
+    frameColor: 'lavender',
+    imageData: '',
+    sticker: '🌙',
+    createdBy: 'preview-partner',
+  },
+];
+
+const PREVIEW_DAILY: DailyPrompt[] = [
+  {
+    id: getTodayDateKey(),
+    dateKey: getTodayDateKey(),
+    promptText: getDailyPromptForDate(getTodayDateKey()),
+    answers: {},
+  },
+];
+
+function initialTabFromUrl(): TabId {
+  const param = new URLSearchParams(window.location.search).get('tab');
+  if (param === 'notes' || param === 'games' || param === 'us' || param === 'memories') {
+    return param;
+  }
+  return 'home';
+}
+
+export default function App() {
+  const [tab, setTab] = useState<TabId>(initialTabFromUrl);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [partner, setPartner] = useState<UserProfile | null>(null);
+  const [couple, setCouple] = useState<Couple | null>(null);
+
+  const [notes, setNotes] = useState<LoveNote[]>([]);
+  const [strokes, setStrokes] = useState<DoodleStroke[]>([]);
+  const [pings, setPings] = useState<ThinkingPing[]>([]);
+  const [games, setGames] = useState<CoupleGame[]>([]);
+  const [dailyPrompts, setDailyPrompts] = useState<DailyPrompt[]>([]);
+  const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [bucketItems, setBucketItems] = useState<BucketItem[]>([]);
+  const [memories, setMemories] = useState<MemoryCard[]>([]);
+
+  const [pairingOpen, setPairingOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<{ message: string; needsExternalBrowser?: boolean } | null>(null);
+  const [toast, setToast] = useState('');
+  const [hearts, setHearts] = useState<HeartBurstItem[]>([]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? '' : prev));
+    }, 2400);
+  }, []);
+
+  const triggerHeartBurst = useCallback((emoji = '💗') => {
+    const batch: HeartBurstItem[] = Array.from({ length: 8 }).map((_, i) => ({
+      id: `${Date.now()}-${i}`,
+      emoji: i % 3 === 0 ? '✨' : emoji,
+      left: 16 + Math.random() * 68,
+      size: 20 + Math.random() * 18,
+      delay: i * 90,
+    }));
+    setHearts((prev) => [...prev, ...batch]);
+    if (navigator.vibrate) {
+      try {
+        navigator.vibrate([30, 40, 30]);
+      } catch {
+        // ignore unsupported vibrate
+      }
+    }
+    window.setTimeout(() => {
+      setHearts((prev) => prev.filter((item) => !batch.some((b) => b.id === item.id)));
+    }, 2800);
+  }, []);
+
+  // Auth listener & user profile listener
+  useEffect(() => {
+    let unsubProfile: (() => void) | null = null;
+    const unsubAuth = onAuthStateChanged(auth, (user) => {
+      unsubProfile?.();
+      unsubProfile = null;
+      setFbUser(user);
+      setAuthReady(true);
+
+      if (!user) {
+        setProfile(null);
+        setPartner(null);
+        setCouple(null);
+        setNotes([]);
+        setStrokes([]);
+        setPings([]);
+        setGames([]);
+        setDailyPrompts([]);
+        setMilestones([]);
+        setBucketItems([]);
+        setMemories([]);
+        return;
+      }
+
+      const userRef = doc(db, 'users', user.uid);
+      unsubProfile = onSnapshot(
+        userRef,
+        (snap) => {
+          if (snap.exists()) {
+            setProfile(snap.data() as UserProfile);
+          } else {
+            const tz = guessBrowserTimezone();
+            const initial: UserProfile = {
+              uid: user.uid,
+              displayName: (user.displayName || 'Me').slice(0, 80),
+              photoURL: (user.photoURL || '').slice(0, 500),
+              timezone: tz,
+              city: shortCityFromTz(tz),
+              mood: 'Missing you',
+            };
+            setDoc(userRef, { ...initial, updatedAt: serverTimestamp() }).catch((err) =>
+              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`)
+            );
+            setProfile(initial);
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `users/${user.uid}`)
+      );
+    });
+
+    return () => {
+      unsubAuth();
+      unsubProfile?.();
+    };
+  }, []);
+
+  const coupleId = profile?.coupleId || '';
+
+  // Couple space & all real-time listeners (strictly gated on auth + coupleId)
+  useEffect(() => {
+    if (!fbUser || !coupleId) return;
+
+    const unsubs: (() => void)[] = [];
+    const cRef = doc(db, 'couples', coupleId);
+
+    unsubs.push(
+      onSnapshot(
+        cRef,
+        (snap) => {
+          if (snap.exists()) setCouple(snap.data() as Couple);
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `couples/${coupleId}`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'notes'), orderBy('createdAt', 'desc'), limit(50)),
+        (snap) => setNotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LoveNote, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/notes`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'couples', coupleId, 'doodles', 'main'),
+        (snap) => {
+          if (!snap.exists()) return;
+          try {
+            const parsed = JSON.parse(String(snap.data().strokesJson || '[]'));
+            if (Array.isArray(parsed)) setStrokes(parsed);
+          } catch {
+            setStrokes([]);
+          }
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `couples/${coupleId}/doodles/main`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'pings'), orderBy('createdAt', 'desc'), limit(12)),
+        (snap) => setPings(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ThinkingPing, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/pings`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'games'), orderBy('createdAt', 'desc'), limit(20)),
+        (snap) => setGames(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CoupleGame, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/games`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'daily_prompts'), orderBy('dateKey', 'desc'), limit(10)),
+        (snap) =>
+          setDailyPrompts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DailyPrompt, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/daily_prompts`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'milestones'), orderBy('date', 'asc'), limit(40)),
+        (snap) =>
+          setMilestones(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Milestone, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/milestones`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'bucket_items'), orderBy('createdAt', 'desc'), limit(60)),
+        (snap) =>
+          setBucketItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BucketItem, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/bucket_items`)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'couples', coupleId, 'memories'), orderBy('createdAt', 'desc'), limit(40)),
+        (snap) =>
+          setMemories(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MemoryCard, 'id'>) }))),
+        (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/memories`)
+      )
+    );
+
+    // Query partner profile using exact coupleId filter matching rules
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'users'), where('coupleId', '==', coupleId), limit(2)),
+        (snap) => {
+          const other = snap.docs
+            .map((d) => d.data() as UserProfile)
+            .find((u) => u.uid !== fbUser.uid);
+          setPartner(other || null);
+        },
+        (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+      )
+    );
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [fbUser, coupleId]);
+
+  const handleGoogleSignIn = async () => {
+    setAuthNotice(null);
+    const result = await signInWithGoogle();
+    if (result.errorMessage) {
+      setAuthNotice({
+        message: result.errorMessage,
+        needsExternalBrowser: result.needsExternalBrowser,
+      });
+    } else if (result.user) {
+      showToast(`Welcome home, ${(result.user.displayName || 'love').split(' ')[0]}!`);
+    }
+  };
+
+  const requireSpace = (): string | null => {
+    if (!fbUser) {
+      setPairingOpen(true);
+      return null;
+    }
+    if (!coupleId) {
+      setPairingOpen(true);
+      return null;
+    }
+    return coupleId;
+  };
+
+  const activeMe = profile || PREVIEW_ME;
+  const activePartner = fbUser ? partner : PREVIEW_PARTNER;
+  const activeNotes = fbUser && coupleId ? notes : PREVIEW_NOTES;
+  const activeMilestones = fbUser && coupleId ? milestones : PREVIEW_MILESTONES;
+  const activeBucket = fbUser && coupleId ? bucketItems : PREVIEW_BUCKET;
+  const activeMemories = fbUser && coupleId ? memories : PREVIEW_MEMORIES;
+  const activeDaily = fbUser && coupleId ? dailyPrompts : PREVIEW_DAILY;
+
+  const handleSendPing = async (type: PingType, message: string) => {
+    const emoji = type === 'kiss' ? '😘' : type === 'hug' ? '🫂' : type === 'goodnight' ? '🌙' : '💗';
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await addDoc(collection(db, 'couples', cid, 'pings'), {
+        senderId: fbUser.uid,
+        senderName: activeMe.displayName.slice(0, 80),
+        type,
+        message: message.slice(0, 140),
+        createdAt: serverTimestamp(),
+      });
+      triggerHeartBurst(emoji);
+      showToast('Sent with love!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/pings`);
+    }
+  };
+
+  const handleUpdateMood = async (mood: string) => {
+    if (!fbUser) {
+      setPairingOpen(true);
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        mood: mood.slice(0, 40),
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Mood set to ${mood}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  };
+
+  const handleUpdateProfileLocation = async (city: string, timezone: string) => {
+    if (!fbUser) {
+      setPairingOpen(true);
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        city: city.slice(0, 80),
+        timezone: timezone.slice(0, 64),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('City updated!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  };
+
+  const handleAddNote = async (text: string, color: NoteColor) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await addDoc(collection(db, 'couples', cid, 'notes'), {
+        authorId: fbUser.uid,
+        authorName: activeMe.displayName.slice(0, 80),
+        text: text.slice(0, 600),
+        color,
+        pinned: false,
+        lovedBy: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      showToast('Sticky note pinned!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/notes`);
+    }
+  };
+
+  const handleTogglePin = async (note: LoveNote) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await updateDoc(doc(db, 'couples', cid, 'notes', note.id), {
+        pinned: !note.pinned,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `couples/${cid}/notes/${note.id}`);
+    }
+  };
+
+  const handleToggleLove = async (note: LoveNote) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    const loved = note.lovedBy.includes(fbUser.uid);
+    try {
+      await updateDoc(doc(db, 'couples', cid, 'notes', note.id), {
+        lovedBy: loved ? arrayRemove(fbUser.uid) : arrayUnion(fbUser.uid),
+        updatedAt: serverTimestamp(),
+      });
+      if (!loved) triggerHeartBurst('💗');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `couples/${cid}/notes/${note.id}`);
+    }
+  };
+
+  const handleDeleteNote = async (note: LoveNote) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await deleteDoc(doc(db, 'couples', cid, 'notes', note.id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `couples/${cid}/notes/${note.id}`);
+    }
+  };
+
+  const handleSaveDoodle = async (nextStrokes: DoodleStroke[]) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    const json = JSON.stringify(nextStrokes);
+    if (json.length > 118000) {
+      showToast('Canvas is full — clear to draw more!');
+      return;
+    }
+    try {
+      await setDoc(doc(db, 'couples', cid, 'doodles', 'main'), {
+        strokesJson: json,
+        lastEditedBy: fbUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `couples/${cid}/doodles/main`);
+    }
+  };
+
+  const handleStartGame = async (gameType: GameType, promptIndex?: number) => {
+    const cid = requireSpace();
+    if (!cid) return;
+    await createGame(cid, gameType, promptIndex);
+  };
+
+  const handlePlayMove = async (
+    gameId: string,
+    payload: { index?: number; col?: number; choice?: 'A' | 'B' }
+  ) => {
+    const cid = requireSpace();
+    if (!cid) return;
+    const res = await submitGameMove(cid, gameId, payload);
+    if (res.status === 'completed') {
+      triggerHeartBurst(res.winner === 'match' || res.winner === fbUser?.uid ? '🎉' : '💕');
+    }
+  };
+
+  const handleSubmitDailyAnswer = async (dateKey: string, answer: string) => {
+    const cid = requireSpace();
+    if (!cid) return;
+    await submitDailyPrompt(cid, dateKey, answer);
+    triggerHeartBurst('💌');
+    showToast('Answer saved!');
+  };
+
+  const handleUpdateCoupleDates = async (updates: {
+    reunionTitle?: string;
+    reunionDate?: string;
+    anniversaryDate?: string;
+    lastHugDate?: string;
+    lastHugNote?: string;
+  }) => {
+    const cid = requireSpace();
+    if (!cid) return;
+    const patch: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (updates.reunionTitle !== undefined) {
+      patch.reunionTitle = (updates.reunionTitle.trim() || 'Our Next Hug').slice(0, 80);
+    }
+    if (updates.reunionDate !== undefined) {
+      patch.reunionDate = updates.reunionDate.trim().slice(0, 40);
+    }
+    if (updates.anniversaryDate !== undefined) {
+      patch.anniversaryDate = updates.anniversaryDate.trim().slice(0, 40);
+    }
+    if (updates.lastHugDate !== undefined) {
+      patch.lastHugDate = updates.lastHugDate.trim().slice(0, 40);
+    }
+    if (updates.lastHugNote !== undefined) {
+      patch.lastHugNote = updates.lastHugNote.trim().slice(0, 80);
+    }
+    try {
+      await updateDoc(doc(db, 'couples', cid), patch);
+      showToast(updates.lastHugDate !== undefined && updates.reunionDate === undefined ? 'Last hug saved 🫂' : 'Dates saved!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `couples/${cid}`);
+    }
+  };
+
+  const handleAddMilestone = async (
+    title: string,
+    date: string,
+    icon: MilestoneIcon,
+    note: string
+  ) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await addDoc(collection(db, 'couples', cid, 'milestones'), {
+        title: title.slice(0, 80),
+        date: date.slice(0, 20),
+        icon,
+        note: note.slice(0, 240),
+        createdBy: fbUser.uid,
+        createdAt: serverTimestamp(),
+      });
+      showToast('Milestone added!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/milestones`);
+    }
+  };
+
+  const handleDeleteMilestone = async (id: string) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await deleteDoc(doc(db, 'couples', cid, 'milestones', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `couples/${cid}/milestones/${id}`);
+    }
+  };
+
+  const handleAddBucketItem = async (title: string, category: BucketCategory) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await addDoc(collection(db, 'couples', cid, 'bucket_items'), {
+        title: title.slice(0, 120),
+        category,
+        completed: false,
+        createdBy: fbUser.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/bucket_items`);
+    }
+  };
+
+  const handleToggleBucketItem = async (item: BucketItem) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await updateDoc(doc(db, 'couples', cid, 'bucket_items', item.id), {
+        completed: !item.completed,
+        updatedAt: serverTimestamp(),
+      });
+      if (!item.completed) triggerHeartBurst('✨');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `couples/${cid}/bucket_items/${item.id}`);
+    }
+  };
+
+  const handleDeleteBucketItem = async (id: string) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await deleteDoc(doc(db, 'couples', cid, 'bucket_items', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `couples/${cid}/bucket_items/${id}`);
+    }
+  };
+
+  const handleAddMemory = async (payload: {
+    caption: string;
+    dateLabel: string;
+    location: string;
+    mood: string;
+    frameColor: FrameColor;
+    imageData: string;
+    sticker: string;
+  }) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await addDoc(collection(db, 'couples', cid, 'memories'), {
+        caption: payload.caption.slice(0, 200),
+        dateLabel: payload.dateLabel.slice(0, 30),
+        location: payload.location.slice(0, 60),
+        mood: payload.mood.slice(0, 30),
+        frameColor: payload.frameColor,
+        imageData: payload.imageData.slice(0, 180000),
+        sticker: payload.sticker.slice(0, 16),
+        createdBy: fbUser.uid,
+        createdAt: serverTimestamp(),
+      });
+      triggerHeartBurst('📸');
+      showToast('Memory tucked in the jar!');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/memories`);
+    }
+  };
+
+  const handleDeleteMemory = async (id: string) => {
+    const cid = requireSpace();
+    if (!cid || !fbUser) return;
+    try {
+      await deleteDoc(doc(db, 'couples', cid, 'memories', id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `couples/${cid}/memories/${id}`);
+    }
+  };
+
+  const navItems: { id: TabId; label: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'notes', label: 'Notes', icon: StickyNote },
+    { id: 'games', label: 'Games', icon: Gamepad2 },
+    { id: 'us', label: 'Us', icon: Heart },
+    { id: 'memories', label: 'Jar', icon: Camera },
+  ];
+
+  return (
+    <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-4 pb-28">
+      {/* Top Romantic Header */}
+      <header className="mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="closer-gradient flex h-10 w-10 items-center justify-center rounded-2xl shadow-sm">
+            <Heart className="h-5 w-5 fill-white text-white" />
+          </div>
+          <div>
+            <h1 className="font-serif-display text-xl font-bold leading-none text-[#34222E]">
+              {couple?.name || 'Closer'}
+            </h1>
+            <p className="mt-0.5 text-[11px] font-medium text-[#8C6D7E]">
+              Together across the miles
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setPairingOpen(true)}
+            className="closer-card inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold text-[#C94D6E] transition active:scale-95"
+          >
+            {fbUser ? (
+              <>
+                <Users className="h-3.5 w-3.5" />
+                {couple ? couple.inviteCode : 'Pair'}
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5" /> Sign in
+              </>
+            )}
+          </button>
+          {fbUser && (
+            <button
+              onClick={() => signOutUser()}
+              className="closer-card flex h-8 w-8 items-center justify-center rounded-full text-[#8C6D7E]"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1">
+        {!authReady ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
+            <Heart className="h-8 w-8 animate-soft-pulse fill-[#E56B8A] text-[#E56B8A]" />
+            <p className="font-hand text-2xl text-[#8C6D7E]">Warming up your cozy space…</p>
+          </div>
+        ) : tab === 'home' ? (
+          <HomeTab
+            signedIn={Boolean(fbUser)}
+            couple={couple}
+            me={activeMe}
+            partner={activePartner}
+            pings={pings}
+            onOpenPairing={() => setPairingOpen(true)}
+            onNavigate={setTab}
+            onSendPing={handleSendPing}
+            onUpdateMood={handleUpdateMood}
+            onUpdateProfileLocation={handleUpdateProfileLocation}
+            onUpdateLastHug={async (lastHugDate, lastHugNote) => {
+              await handleUpdateCoupleDates({ lastHugDate, lastHugNote });
+            }}
+          />
+        ) : tab === 'notes' ? (
+          <NotesTab
+            currentUid={fbUser?.uid || 'preview-me'}
+            notes={activeNotes}
+            strokes={strokes}
+            onAddNote={handleAddNote}
+            onTogglePin={handleTogglePin}
+            onToggleLove={handleToggleLove}
+            onDeleteNote={handleDeleteNote}
+            onSaveDoodle={handleSaveDoodle}
+          />
+        ) : tab === 'games' ? (
+          <GamesTab
+            currentUid={fbUser?.uid || 'preview-me'}
+            partnerName={activePartner?.displayName || 'Your Love'}
+            hasPartner={Boolean(couple && couple.memberIds.length >= 2)}
+            games={games}
+            onStartGame={handleStartGame}
+            onPlayMove={handlePlayMove}
+          />
+        ) : tab === 'us' ? (
+          <UsTab
+            currentUid={fbUser?.uid || 'preview-me'}
+            partnerName={activePartner?.displayName || 'Your Love'}
+            couple={couple}
+            dailyPrompts={activeDaily}
+            milestones={activeMilestones}
+            bucketItems={activeBucket}
+            onSubmitDailyAnswer={handleSubmitDailyAnswer}
+            onUpdateCoupleDates={handleUpdateCoupleDates}
+            onAddMilestone={handleAddMilestone}
+            onDeleteMilestone={handleDeleteMilestone}
+            onAddBucketItem={handleAddBucketItem}
+            onToggleBucketItem={handleToggleBucketItem}
+            onDeleteBucketItem={handleDeleteBucketItem}
+          />
+        ) : (
+          <MemoriesTab
+            memories={activeMemories}
+            onAddMemory={handleAddMemory}
+            onDeleteMemory={handleDeleteMemory}
+          />
+        )}
+      </main>
+
+      {/* Floating Bottom Glass Navigation */}
+      <nav className="fixed right-0 bottom-0 left-0 z-40 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]">
+        <div className="closer-glass grid w-full max-w-md grid-cols-5 rounded-[28px] p-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`flex flex-col items-center justify-center rounded-[22px] py-2 transition ${
+                  active ? 'closer-gradient text-white shadow-sm' : 'text-[#8C6D7E] hover:text-[#C94D6E]'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active && item.id === 'us' ? 'fill-white' : ''}`} />
+                <span className="mt-1 text-[10px] font-bold">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Toast */}
+      {toast && (
+        <div className="fixed top-5 left-1/2 z-50 -translate-x-1/2 animate-fade-in rounded-full bg-[#34222E] px-4 py-2 text-xs font-semibold text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Floating Hearts */}
+      <FloatingHearts items={hearts} />
+
+      {/* Pairing / Auth Sheet */}
+      <PairingSheet
+        open={pairingOpen}
+        onClose={() => setPairingOpen(false)}
+        signedIn={Boolean(fbUser)}
+        userName={activeMe.displayName}
+        couple={couple}
+        authNotice={authNotice}
+        onGoogleSignIn={handleGoogleSignIn}
+        onCreateSpace={async (payload) => {
+          await createCoupleSpace(payload);
+          triggerHeartBurst('💕');
+          showToast('Your Closer space is ready!');
+        }}
+        onJoinSpace={async (payload) => {
+          await joinCoupleSpace(payload);
+          triggerHeartBurst('💗');
+          showToast('Connected! Both hearts are synced.');
+        }}
+      />
+    </div>
+  );
+}

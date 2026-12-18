@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE6EC"/>
+      <stop offset="52%" stop-color="#FFF4ED"/>
+      <stop offset="100%" stop-color="#ECE7FF"/>
+    </linearGradient>
+    <linearGradient id="heart1" x1="120" y1="130" x2="360" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E56B8A"/>
+      <stop offset="100%" stop-color="#F28C82"/>
+    </linearGradient>
+    <linearGradient id="heart2" x1="220" y1="180" x2="400" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B09BE8" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#E56B8A" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="132" cy="112" r="14" fill="#FFFFFF" fill-opacity="0.8"/>
+  <circle cx="388" cy="128" r="10" fill="#E56B8A" fill-opacity="0.28"/>
+  <circle cx="398" cy="392" r="16" fill="#FFFFFF" fill-opacity="0.72"/>
+  <path d="M214 374C214 374 114 308 114 231C114 188 148 158 186 158C209 158 228 170 238 187C248 170 267 158 290 158C328 158 362 188 362 231C362 308 262 374 262 374C248 383 228 383 214 374Z" fill="url(#heart1)" opacity="0.95"/>
+  <path d="M294 362C294 362 222 313 222 257C222 225 247 204 275 204C292 204 306 213 313 226C320 213 334 204 351 204C379 204 404 225 404 257C404 313 332 362 332 362C321 369 305 369 294 362Z" fill="url(#heart2)" opacity="0.82"/>
+  <path d="M180 212C172 216 167 224 167 234" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-opacity="0.65"/>
+</svg>

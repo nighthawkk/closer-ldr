@@ -1,0 +1,308 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - /users/{userId}: uid (string, immutable), displayName (string <=80), photoURL (string <=500),
+//   timezone (string <=64), city (string <=80), mood (string <=40), coupleId (optional string <=64, server-managed),
+//   updatedAt (timestamp). Strictly non-PII (no email/phone).
+// - /couples/{coupleId}: coupleId (immutable), name (string <=80), inviteCode (immutable string 6..12),
+//   memberIds (immutable list 1..2 unique UIDs), reunionTitle (string <=80), reunionDate (string <=40, may be ''),
+//   anniversaryDate (string <=40), lastHugDate (optional string <=40), lastHugNote (optional string <=80),
+//   createdBy (immutable), createdAt (immutable timestamp), updatedAt (timestamp).
+// - /couple_invites/{inviteCode}: Server-only invite index.
+// - /couples/{coupleId}/notes/{noteId}: authorId (immutable), authorName (immutable <=80), text (<=600),
+//   color (enum), pinned (bool), lovedBy (list <=2 unique UIDs), createdAt (immutable), updatedAt (timestamp).
+// - /couples/{coupleId}/doodles/{doodleId}: strokesJson (string <=120000), lastEditedBy (uid), updatedAt (timestamp).
+// - /couples/{coupleId}/pings/{pingId}: senderId (immutable), senderName (immutable <=80), type (enum), message (<=140), createdAt (timestamp).
+// - /couples/{coupleId}/games/{gameId}: Server-adjudicated live mini-games (read-only for couple members).
+// - /couples/{coupleId}/daily_prompts/{dateKey}: Server-written daily couple prompts (read-only for couple members).
+// - /couples/{coupleId}/milestones/{milestoneId}: title (<=80), date (<=20), icon (enum), note (<=240), createdBy (immutable), createdAt (timestamp).
+// - /couples/{coupleId}/bucket_items/{itemId}: title (<=120), category (enum), completed (bool), createdBy (immutable), createdAt (immutable), updatedAt (timestamp).
+// - /couples/{coupleId}/memories/{memoryId}: caption (<=200), dateLabel (<=30), location (<=60), mood (<=30),
+//   frameColor (enum), imageData (<=180000), sticker (<=16), createdBy (immutable), createdAt (timestamp).
+//
+// Access Matrix:
+// - /users/{userId}: get: owner or same-couple member; list: same-couple query (coupleId == X); create: owner (no coupleId); update: owner (uid, coupleId immutable); delete: owner.
+// - /couples/{coupleId}: get: member; list/create/delete: denied (server-only); update: member (only name, reunionTitle, reunionDate, anniversaryDate, lastHugDate, lastHugNote, updatedAt).
+// - /couple_invites/{inviteCode}: denied (server-only).
+// - /couples/{coupleId}/notes/{noteId}: get/list: member; create: member (authorId == uid, lovedBy == []); update: member (pinned / self lovedBy toggle) or author (text/color); delete: author.
+// - /couples/{coupleId}/doodles/{doodleId}: get/list: member; create/update: member (doodleId == 'main', lastEditedBy == uid); delete: denied.
+// - /couples/{coupleId}/pings/{pingId}: get/list: member; create: member (senderId == uid); update/delete: denied.
+// - /couples/{coupleId}/games/{gameId}: get/list: member; write: denied (server-adjudicated).
+// - /couples/{coupleId}/daily_prompts/{dateKey}: get/list: member; write: denied (server-written).
+// - /couples/{coupleId}/milestones/{milestoneId}: get/list: member; create: member (createdBy == uid); update: denied; delete: member.
+// - /couples/{coupleId}/bucket_items/{itemId}: get/list: member; create: member (createdBy == uid); update: member; delete: member.
+// - /couples/{coupleId}/memories/{memoryId}: get/list: member; create: member (createdBy == uid); update: denied; delete: member.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isCoupleMember(coupleId) {
+      return isAuthenticated()
+        && coupleId is string
+        && coupleId.size() > 0
+        && exists(/databases/$(database)/documents/couples/$(coupleId))
+        && request.auth.uid in get(/databases/$(database)/documents/couples/$(coupleId)).data.memberIds;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string
+        && url.size() <= 500
+        && (url == '' || url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidImageData(img) {
+      return img is string
+        && img.size() <= 180000
+        && (img == '' || img.matches("^data:image/(jpeg|jpg|png|webp);base64,.*"));
+    }
+
+    function isValidUidSet(listData, maxLen) {
+      return listData is list
+        && listData.size() <= maxLen
+        && listData.size() == listData.toSet().size();
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'timezone', 'city', 'mood', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'timezone', 'city', 'mood', 'coupleId', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidPhotoUrl(data.photoURL)
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 40
+        && (!('coupleId' in data) || (data.coupleId is string && data.coupleId.size() <= 64))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCouple(data) {
+      return data.keys().hasAll(['coupleId', 'name', 'inviteCode', 'memberIds', 'reunionTitle', 'reunionDate', 'anniversaryDate', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['coupleId', 'name', 'inviteCode', 'memberIds', 'reunionTitle', 'reunionDate', 'anniversaryDate', 'lastHugDate', 'lastHugNote', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.coupleId is string && data.coupleId.size() >= 1 && data.coupleId.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.inviteCode is string && data.inviteCode.size() >= 6 && data.inviteCode.size() <= 12
+        && isValidUidSet(data.memberIds, 2) && data.memberIds.size() >= 1
+        && data.reunionTitle is string && data.reunionTitle.size() >= 1 && data.reunionTitle.size() <= 80
+        && data.reunionDate is string && data.reunionDate.size() <= 40
+        && data.anniversaryDate is string && data.anniversaryDate.size() >= 4 && data.anniversaryDate.size() <= 40
+        && (!('lastHugDate' in data) || (data.lastHugDate is string && data.lastHugDate.size() <= 40))
+        && (!('lastHugNote' in data) || (data.lastHugNote is string && data.lastHugNote.size() <= 80))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'text', 'color', 'pinned', 'lovedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'text', 'color', 'pinned', 'lovedBy', 'createdAt', 'updatedAt'])
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
+        && data.color in ['blush', 'butter', 'lavender', 'mint', 'peach']
+        && data.pinned is bool
+        && isValidUidSet(data.lovedBy, 2)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSelfLoveToggle() {
+      let prev = resource.data.lovedBy;
+      let next = request.resource.data.lovedBy;
+      return (!(request.auth.uid in prev)
+          && next.size() == prev.size() + 1
+          && next.size() == next.toSet().size()
+          && next.toSet() == prev.toSet().union([request.auth.uid].toSet()))
+        || ((request.auth.uid in prev)
+          && next.size() == prev.size() - 1
+          && next.size() == next.toSet().size()
+          && next.toSet() == prev.toSet().difference([request.auth.uid].toSet()));
+    }
+
+    function isValidDoodle(data) {
+      return data.keys().hasAll(['strokesJson', 'lastEditedBy', 'updatedAt'])
+        && data.keys().hasOnly(['strokesJson', 'lastEditedBy', 'updatedAt'])
+        && data.strokesJson is string && data.strokesJson.size() >= 2 && data.strokesJson.size() <= 120000
+        && data.lastEditedBy is string && data.lastEditedBy.size() >= 1 && data.lastEditedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPing(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'type', 'message', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'type', 'message', 'createdAt'])
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.type in ['heartbeat', 'kiss', 'hug', 'goodnight', 'missyou']
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 140
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMilestone(data) {
+      return data.keys().hasAll(['title', 'date', 'icon', 'note', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['title', 'date', 'icon', 'note', 'createdBy', 'createdAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.date is string && data.date.size() >= 4 && data.date.size() <= 20
+        && data.icon in ['heart', 'plane', 'ring', 'sparkles', 'calendar', 'star']
+        && data.note is string && data.note.size() <= 240
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBucketItem(data) {
+      return data.keys().hasAll(['title', 'category', 'completed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'category', 'completed', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['watch', 'date', 'meetup', 'food']
+        && data.completed is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll(['caption', 'dateLabel', 'location', 'mood', 'frameColor', 'imageData', 'sticker', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['caption', 'dateLabel', 'location', 'mood', 'frameColor', 'imageData', 'sticker', 'createdBy', 'createdAt'])
+        && data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 200
+        && data.dateLabel is string && data.dateLabel.size() >= 1 && data.dateLabel.size() <= 30
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 60
+        && data.mood is string && data.mood.size() >= 1 && data.mood.size() <= 30
+        && data.frameColor in ['cream', 'blush', 'lavender', 'peach', 'mint']
+        && isValidImageData(data.imageData)
+        && data.sticker is string && data.sticker.size() >= 1 && data.sticker.size() <= 16
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId)
+        || (isAuthenticated()
+          && resource.data.get('coupleId', '') != ''
+          && isCoupleMember(resource.data.get('coupleId', '')));
+      allow list: if isAuthenticated()
+        && resource.data.coupleId is string
+        && resource.data.coupleId.size() > 0
+        && isCoupleMember(resource.data.coupleId);
+      allow create: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.uid == userId
+        && !('coupleId' in request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'coupleId']);
+      allow delete: if isOwner(userId);
+    }
+
+    match /couple_invites/{inviteCode} {
+      allow read, write: if false;
+    }
+
+    match /couples/{coupleId} {
+      allow get: if isAuthenticated() && request.auth.uid in resource.data.memberIds;
+      allow list: if false;
+      allow create, delete: if false;
+      allow update: if isAuthenticated()
+        && request.auth.uid in resource.data.memberIds
+        && isValidCouple(request.resource.data)
+        && areImmutableFieldsUnchanged(['coupleId', 'inviteCode', 'memberIds', 'createdBy', 'createdAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'reunionTitle', 'reunionDate', 'anniversaryDate', 'lastHugDate', 'lastHugNote', 'updatedAt']);
+
+      match /notes/{noteId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create: if isCoupleMember(coupleId)
+          && isValidNote(request.resource.data)
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.lovedBy.size() == 0;
+        allow update: if isCoupleMember(coupleId)
+          && isValidNote(request.resource.data)
+          && areImmutableFieldsUnchanged(['authorId', 'authorName', 'createdAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned', 'updatedAt']);
+        allow update: if isCoupleMember(coupleId)
+          && isValidNote(request.resource.data)
+          && areImmutableFieldsUnchanged(['authorId', 'authorName', 'createdAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lovedBy', 'updatedAt'])
+          && isValidSelfLoveToggle();
+        allow update: if isCoupleMember(coupleId)
+          && resource.data.authorId == request.auth.uid
+          && isValidNote(request.resource.data)
+          && areImmutableFieldsUnchanged(['authorId', 'authorName', 'createdAt', 'lovedBy'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'color', 'pinned', 'updatedAt']);
+        allow delete: if isCoupleMember(coupleId)
+          && resource.data.authorId == request.auth.uid;
+      }
+
+      match /doodles/{doodleId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create, update: if isCoupleMember(coupleId)
+          && doodleId == 'main'
+          && isValidDoodle(request.resource.data)
+          && request.resource.data.lastEditedBy == request.auth.uid;
+        allow delete: if false;
+      }
+
+      match /pings/{pingId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create: if isCoupleMember(coupleId)
+          && isValidPing(request.resource.data)
+          && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      match /games/{gameId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow write: if false;
+      }
+
+      match /daily_prompts/{dateKey} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow write: if false;
+      }
+
+      match /milestones/{milestoneId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create: if isCoupleMember(coupleId)
+          && isValidMilestone(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCoupleMember(coupleId);
+      }
+
+      match /bucket_items/{itemId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create: if isCoupleMember(coupleId)
+          && isValidBucketItem(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if isCoupleMember(coupleId)
+          && isValidBucketItem(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdBy', 'createdAt'])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['completed', 'title', 'category', 'updatedAt']);
+        allow delete: if isCoupleMember(coupleId);
+      }
+
+      match /memories/{memoryId} {
+        allow get, list: if isCoupleMember(coupleId);
+        allow create: if isCoupleMember(coupleId)
+          && isValidMemory(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if false;
+        allow delete: if isCoupleMember(coupleId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
