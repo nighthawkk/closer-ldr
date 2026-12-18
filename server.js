@@ -654,6 +654,16 @@ app.post('/api/couples/:coupleId/daily-prompt', requireAuth, async (req, res) =>
   }
 });
 
+// Direct Android APK download (zero external attribution)
+app.get('/download/closer-ldr.apk', (_req, res) => {
+  const apkPath = path.join(__dirname, 'downloads', 'closer-ldr.apk');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'Android APK not available right now.' });
+  }
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  return res.download(apkPath, 'Closer-Android.apk');
+});
+
 // Serve static Vite build
 const distDir = path.join(__dirname, 'dist');
 app.use(express.static(distDir));

@@ -4,6 +4,7 @@
 .env.*
 android/
 *.apk
+!downloads/closer-ldr.apk
 .gradle/
 .android/
 node_modules/.cache/

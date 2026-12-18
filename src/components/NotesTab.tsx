@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Heart, Pin, Trash2, Plus, Undo2, Eraser, Palette, StickyNote } from 'lucide-react';
+import { Heart, Pin, Trash2, Plus, Undo2, Eraser, Palette, StickyNote, Share2 } from 'lucide-react';
 import type { DoodleStroke, LoveNote, NoteColor } from '../types';
 import { formatRelativeTime } from '../lib/time';
+import { generateDoodleStoryCard, type StoryCardResult } from '../lib/storyCard';
+import { ShareStoryModal } from './ShareStoryModal';
 
 interface NotesTabProps {
   currentUid: string;
+  spaceName: string;
   notes: LoveNote[];
   strokes: DoodleStroke[];
   onAddNote: (text: string, color: NoteColor) => Promise<void>;
@@ -26,6 +29,7 @@ const INK_COLORS = ['#E56B8A', '#9B89D9', '#F28C82', '#4E9E8B', '#E5B24C', '#342
 
 export const NotesTab: React.FC<NotesTabProps> = ({
   currentUid,
+  spaceName,
   notes,
   strokes,
   onAddNote,
@@ -38,6 +42,7 @@ export const NotesTab: React.FC<NotesTabProps> = ({
   const [noteText, setNoteText] = useState('');
   const [noteColor, setNoteColor] = useState<NoteColor>('blush');
   const [savingNote, setSavingNote] = useState(false);
+  const [shareCard, setShareCard] = useState<StoryCardResult | null>(null);
 
   // Doodle state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -290,6 +295,20 @@ export const NotesTab: React.FC<NotesTabProps> = ({
             </div>
             <div className="flex items-center gap-1.5">
               <button
+                onClick={async () => {
+                  const card = await generateDoodleStoryCard({
+                    strokes: localStrokes,
+                    spaceName,
+                  });
+                  setShareCard(card);
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F0FF] text-[#7D64C4] transition hover:bg-[#EAE3FF]"
+                aria-label="Share doodle story"
+                title="Share doodle to Story"
+              >
+                <Share2 className="h-4 w-4" />
+              </button>
+              <button
                 onClick={handleUndo}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FCEEF2] text-[#7C6372]"
                 aria-label="Undo stroke"
@@ -351,6 +370,11 @@ export const NotesTab: React.FC<NotesTabProps> = ({
           </div>
         </div>
       )}
+      <ShareStoryModal
+        card={shareCard}
+        title="Share Doodle Story"
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 };

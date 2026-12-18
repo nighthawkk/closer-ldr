@@ -14,9 +14,17 @@ import {
   Settings2,
   GripVertical,
   RotateCcw,
+  Share2,
+  Smartphone,
 } from 'lucide-react';
 import type { Couple, PingType, TabId, ThinkingPing, UserProfile } from '../types';
 import { MOOD_OPTIONS, TIMEZONE_OPTIONS } from '../data/prompts';
+import {
+  generateCountdownStoryCard,
+  generateLastHugStoryCard,
+  type StoryCardResult,
+} from '../lib/storyCard';
+import { ShareStoryModal } from './ShareStoryModal';
 import {
   formatDayInZone,
   formatRelativeTime,
@@ -119,6 +127,8 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   const [lastHugDateDraft, setLastHugDateDraft] = useState(lastHugDate);
   const [lastHugNoteDraft, setLastHugNoteDraft] = useState(lastHugNote);
   const [savingLastHug, setSavingLastHug] = useState(false);
+  const [shareCard, setShareCard] = useState<StoryCardResult | null>(null);
+  const [shareTitle, setShareTitle] = useState('Share Story Card');
 
   // Draggable card order state (snapshot-based GPU transform reorder)
   const [cardOrder, setCardOrder] = useState<HomeCardId[]>(() => loadCardOrder());
@@ -337,6 +347,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               </div>
               <div className="flex items-center gap-1.5">
                 <button
+                  type="button"
+                  onClick={async () => {
+                    const card = await generateCountdownStoryCard({
+                      title: reunionTitle,
+                      daysTogether,
+                      hasDate: hasReunionDate,
+                      days: countdown.days,
+                      hours: countdown.hours,
+                      minutes: countdown.minutes,
+                      cityA: me.city,
+                      cityB: partner?.city || 'My Love',
+                    });
+                    setShareTitle('Share Countdown Story');
+                    setShareCard(card);
+                  }}
+                  aria-label="Share countdown story"
+                  title="Share to Story"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-white backdrop-blur-sm transition hover:bg-white/30"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
+                <button
                   onClick={() => onNavigate('us')}
                   className="rounded-full bg-white/20 px-3 py-1.5 text-[11px] font-semibold backdrop-blur-sm transition hover:bg-white/30"
                 >
@@ -404,6 +436,28 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const card = await generateLastHugStoryCard({
+                      days: elapsed.days,
+                      hours: elapsed.hours,
+                      minutes: elapsed.minutes,
+                      dateFormatted: elapsed.valid ? formatShortDate(lastHugDate) : '',
+                      note: lastHugNote,
+                      cityA: me.city,
+                      cityB: partner?.city || 'My Love',
+                      spaceName: couple?.name || 'Closer',
+                    });
+                    setShareTitle('Share Last Hug Story');
+                    setShareCard(card);
+                  }}
+                  aria-label="Share last hug story"
+                  title="Share to Story"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white/85 text-[#7D64C4] shadow-xs transition hover:bg-white"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
                 <button
                   onClick={() => setEditingLastHug((v) => !v)}
                   className="rounded-full bg-white/85 px-3 py-1 text-[11px] font-bold text-[#C94D6E] shadow-xs transition hover:bg-white"
@@ -812,6 +866,30 @@ export const HomeTab: React.FC<HomeTabProps> = ({
           </button>
         </div>
       )}
+
+      {/* Direct Android App Download (zero external attribution) */}
+      <a
+        href="/download/closer-ldr.apk"
+        download="Closer-Android.apk"
+        className="closer-card flex items-center justify-between rounded-3xl px-4 py-3 transition active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0F4] text-[#E56B8A]">
+            <Smartphone className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-xs font-bold text-[#34222E]">Get the Android App (.apk)</p>
+            <p className="text-[10px] text-[#7C6372]">Includes the home screen Love Note widget</p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 text-[#B694A6]" />
+      </a>
+
+      <ShareStoryModal
+        card={shareCard}
+        title={shareTitle}
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 };

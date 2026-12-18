@@ -821,6 +821,7 @@ export default function App() {
         ) : tab === 'notes' ? (
           <NotesTab
             currentUid={fbUser?.uid || 'preview-me'}
+            spaceName={couple?.name || 'Closer'}
             notes={activeNotes}
             strokes={strokes}
             onAddNote={handleAddNote}

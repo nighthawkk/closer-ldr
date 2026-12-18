@@ -409,6 +409,15 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
             )}
           </div>
         )}
+        <div className="mt-4 border-t border-[#F7E5EA] pt-3 text-center">
+          <a
+            href="/download/closer-ldr.apk"
+            download="Closer-Android.apk"
+            className="text-[11px] font-semibold text-[#9B7A8B] underline decoration-[#E5B8C6] underline-offset-2 transition hover:text-[#C94D6E]"
+          >
+            Download Android App (.apk)
+          </a>
+        </div>
       </div>
     </div>
   );
