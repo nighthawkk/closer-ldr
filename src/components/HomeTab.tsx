@@ -116,6 +116,7 @@ export const HomeTab: React.FC<HomeTabProps> = ({
   onUpdateProfileLocation,
   onUpdateLastHug,
 }) => {
+  const installCtx = detectInstallContext();
   const [now, setNow] = useState(() => new Date());
   const [customPing, setCustomPing] = useState('');
   const [sending, setSending] = useState<PingType | null>(null);
@@ -784,6 +785,34 @@ export const HomeTab: React.FC<HomeTabProps> = ({
 
   return (
     <div className="animate-fade-in space-y-4 pb-6">
+      {/* Smart Install Card (iPhone Add to Home Screen + Android APK, hidden in standalone mode) */}
+      {!installCtx.isStandalone && (
+        <button
+          type="button"
+          onClick={() => onOpenInstall()}
+          className="closer-card flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0F4] text-[#E56B8A]">
+              <Smartphone className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-xs font-bold text-[#34222E]">
+                {installCtx.isIOS
+                  ? 'Add Closer to iPhone Home Screen'
+                  : 'Get Closer on Android & iPhone'}
+              </p>
+              <p className="text-[10px] text-[#7C6372]">
+                {installCtx.isIOS
+                  ? '3 quick taps in Safari · Opens fullscreen like an app'
+                  : 'Android .apk + widget, or iPhone Home Screen'}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-[#B694A6]" />
+        </button>
+      )}
+
       {/* Pairing prompt strip */}
       {(!signedIn || !couple || couple.memberIds.length < 2) && (
         <button
@@ -868,34 +897,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({
             <RotateCcw className="h-3 w-3" /> Reset card order
           </button>
         </div>
-      )}
-
-      {/* Smart Install Card (iPhone Add to Home Screen + Android APK, hidden in standalone mode) */}
-      {!detectInstallContext().isStandalone && (
-        <button
-          type="button"
-          onClick={() => onOpenInstall()}
-          className="closer-card flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#FFF0F4] text-[#E56B8A]">
-              <Smartphone className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-xs font-bold text-[#34222E]">
-                {detectInstallContext().isIOS
-                  ? 'Add Closer to iPhone Home Screen'
-                  : 'Get Closer on Android & iPhone'}
-              </p>
-              <p className="text-[10px] text-[#7C6372]">
-                {detectInstallContext().isIOS
-                  ? '3 quick taps in Safari · Opens fullscreen like an app'
-                  : 'Android .apk + widget, or iPhone Home Screen'}
-              </p>
-            </div>
-          </div>
-          <ChevronRight className="h-4 w-4 text-[#B694A6]" />
-        </button>
       )}
 
       <ShareStoryModal
