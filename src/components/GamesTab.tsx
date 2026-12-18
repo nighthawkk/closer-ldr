@@ -1,11 +1,15 @@
 import React, { useState } from 'react';
-import { Sparkles, RotateCcw, Heart, Trophy, Grid3X3, CircleDot, MessageCircleHeart } from 'lucide-react';
+import { Sparkles, RotateCcw, Heart, Trophy, Grid3X3, CircleDot, MessageCircleHeart, Share2 } from 'lucide-react';
 import type { CoupleGame, GameType } from '../types';
 import { WYR_PROMPTS } from '../data/prompts';
+import { generateWyrStoryCard, type StoryCardResult } from '../lib/storyCard';
+import { ShareStoryModal } from './ShareStoryModal';
 
 interface GamesTabProps {
   currentUid: string;
+  myName: string;
   partnerName: string;
+  spaceName: string;
   hasPartner: boolean;
   games: CoupleGame[];
   onStartGame: (type: GameType, promptIndex?: number) => Promise<void>;
@@ -14,7 +18,9 @@ interface GamesTabProps {
 
 export const GamesTab: React.FC<GamesTabProps> = ({
   currentUid,
+  myName,
   partnerName,
+  spaceName,
   hasPartner,
   games,
   onStartGame,
@@ -23,6 +29,7 @@ export const GamesTab: React.FC<GamesTabProps> = ({
   const [selectedType, setSelectedType] = useState<GameType>('tictactoe');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [shareCard, setShareCard] = useState<StoryCardResult | null>(null);
 
   const latestOfType = games.find((g) => g.gameType === selectedType) || null;
 
@@ -298,7 +305,37 @@ export const GamesTab: React.FC<GamesTabProps> = ({
             {latestOfType.gameType === 'wyr' && renderWyr(latestOfType)}
 
             {latestOfType.status === 'completed' && (
-              <div className="pt-2 text-center">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                {latestOfType.gameType === 'wyr' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const idx = (latestOfType.promptIndex || 0) % WYR_PROMPTS.length;
+                      const prompt = WYR_PROMPTS[idx];
+                      const oppId =
+                        latestOfType.player1Id === currentUid
+                          ? latestOfType.player2Id
+                          : latestOfType.player1Id;
+                      const myC = (latestOfType.answers?.[currentUid] === 'B' ? 'B' : 'A') as 'A' | 'B';
+                      const oppC = (latestOfType.answers?.[oppId] === 'B' ? 'B' : 'A') as 'A' | 'B';
+                      const card = await generateWyrStoryCard({
+                        category: prompt.category,
+                        optionA: prompt.optionA,
+                        optionB: prompt.optionB,
+                        myName,
+                        oppName: oppLabel,
+                        myChoice: myC,
+                        oppChoice: oppC,
+                        matched: latestOfType.winner === 'match',
+                        spaceName,
+                      });
+                      setShareCard(card);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F0FF] px-4 py-2.5 text-xs font-bold text-[#6D56B3] shadow-sm transition active:scale-95"
+                  >
+                    <Share2 className="h-3.5 w-3.5" /> Share Result
+                  </button>
+                )}
                 <button
                   onClick={() => handleStart(selectedType)}
                   disabled={busy}
@@ -311,6 +348,12 @@ export const GamesTab: React.FC<GamesTabProps> = ({
           </div>
         )}
       </div>
+
+      <ShareStoryModal
+        card={shareCard}
+        title="Share Match Story"
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 };

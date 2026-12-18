@@ -833,7 +833,9 @@ export default function App() {
         ) : tab === 'games' ? (
           <GamesTab
             currentUid={fbUser?.uid || 'preview-me'}
+            myName={activeMe.displayName}
             partnerName={activePartner?.displayName || 'Your Love'}
+            spaceName={couple?.name || 'Closer'}
             hasPartner={Boolean(couple && couple.memberIds.length >= 2)}
             games={games}
             onStartGame={handleStartGame}
@@ -858,6 +860,7 @@ export default function App() {
         ) : (
           <MemoriesTab
             currentUid={fbUser?.uid || 'preview-me'}
+            spaceName={couple?.name || 'Closer'}
             memories={activeMemories}
             onAddMemory={handleAddMemory}
             onDeleteMemory={handleDeleteMemory}

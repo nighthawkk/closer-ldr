@@ -1,10 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Plus, Trash2, MapPin, Sparkles, X } from 'lucide-react';
+import { Camera, Plus, Trash2, MapPin, Sparkles, X, Share2 } from 'lucide-react';
 import type { FrameColor, MemoryCard } from '../types';
 import { compressImageFile } from '../lib/time';
+import { generateMemoryStoryCard, type StoryCardResult } from '../lib/storyCard';
+import { ShareStoryModal } from './ShareStoryModal';
 
 interface MemoriesTabProps {
   currentUid: string;
+  spaceName: string;
   memories: MemoryCard[];
   onAddMemory: (payload: {
     caption: string;
@@ -30,6 +33,7 @@ const STICKERS = ['💗', '🌸', '✨', '🌙', '☕', '✈️', '🧸', '📸'
 
 export const MemoriesTab: React.FC<MemoriesTabProps> = ({
   currentUid,
+  spaceName,
   memories,
   onAddMemory,
   onDeleteMemory,
@@ -45,6 +49,7 @@ export const MemoriesTab: React.FC<MemoriesTabProps> = ({
   const [sticker, setSticker] = useState('💗');
   const [imageData, setImageData] = useState('');
   const [saving, setSaving] = useState(false);
+  const [shareCard, setShareCard] = useState<StoryCardResult | null>(null);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -246,6 +251,27 @@ export const MemoriesTab: React.FC<MemoriesTabProps> = ({
                     </span>
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const card = await generateMemoryStoryCard({
+                      caption: mem.caption,
+                      dateLabel: mem.dateLabel,
+                      location: mem.location,
+                      mood: mem.mood,
+                      frameColor: mem.frameColor,
+                      imageData: mem.imageData,
+                      sticker: mem.sticker,
+                      spaceName,
+                    });
+                    setShareCard(card);
+                  }}
+                  className="absolute top-2 left-2 rounded-full bg-white/85 p-1.5 text-[#7D64C4] shadow-sm transition hover:bg-white"
+                  aria-label="Share Polaroid story"
+                  title="Share to Story"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                </button>
                 {mem.createdBy === currentUid && (
                   <button
                     onClick={() => onDeleteMemory(mem.id)}
@@ -270,6 +296,12 @@ export const MemoriesTab: React.FC<MemoriesTabProps> = ({
           );
         })}
       </div>
+
+      <ShareStoryModal
+        card={shareCard}
+        title="Share Polaroid Story"
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 };
