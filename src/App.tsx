@@ -676,6 +676,54 @@ export default function App() {
     }
   };
 
+  const handleUpdateSpaceAndProfile = async (payload: {
+    displayName: string;
+    city: string;
+    timezone: string;
+    spaceName: string;
+    reunionTitle: string;
+    reunionDate: string;
+    anniversaryDate: string;
+    lastHugDate: string;
+    lastHugNote: string;
+  }) => {
+    if (!fbUser) {
+      setPairingOpen(true);
+      return;
+    }
+    const cid = requireSpace();
+    if (!cid) return;
+    const toOptionalIso = (val: string) => {
+      const trimmed = val.trim();
+      return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '';
+    };
+    const userPatch = {
+      displayName: (payload.displayName.trim() || activeMe.displayName || 'Me').slice(0, 80),
+      city: (payload.city.trim() || activeMe.city || 'Here').slice(0, 80),
+      timezone: (payload.timezone.trim() || activeMe.timezone || 'UTC').slice(0, 64),
+      updatedAt: serverTimestamp(),
+    };
+    const couplePatch = {
+      name: (payload.spaceName.trim() || couple?.name || 'Closer').slice(0, 80),
+      reunionTitle: (payload.reunionTitle.trim() || 'Our Next Hug').slice(0, 80),
+      reunionDate: toOptionalIso(payload.reunionDate),
+      anniversaryDate: toOptionalIso(payload.anniversaryDate),
+      lastHugDate: toOptionalIso(payload.lastHugDate),
+      lastHugNote: payload.lastHugNote.trim().slice(0, 80),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await Promise.all([
+        updateDoc(doc(db, 'users', fbUser.uid), userPatch),
+        updateDoc(doc(db, 'couples', cid), couplePatch),
+      ]);
+      showToast('Space & profile updated! 💕');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `couples/${cid}`);
+      throw err;
+    }
+  };
+
   const handleAddMilestone = async (
     title: string,
     date: string,
@@ -979,6 +1027,7 @@ export default function App() {
         onClose={() => setPairingOpen(false)}
         signedIn={Boolean(fbUser)}
         userName={activeMe.displayName}
+        me={activeMe}
         couple={couple}
         authNotice={authNotice}
         onGoogleSignIn={handleGoogleSignIn}
@@ -996,6 +1045,7 @@ export default function App() {
           triggerHeartBurst('💗');
           showToast('Connected! Both hearts are synced.');
         }}
+        onUpdateSpaceAndProfile={handleUpdateSpaceAndProfile}
       />
 
       {/* iPhone & Android Install Guide Modal */}
