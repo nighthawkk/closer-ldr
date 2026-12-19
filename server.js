@@ -699,8 +699,6 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
     const dayMs = 24 * 60 * 60 * 1000;
     const cutoff24hMs = nowMs - dayMs;
     const cutoff7dMs = nowMs - 7 * dayMs;
-    const cutoff24hDate = new Date(cutoff24hMs);
-    const cutoff7dDate = new Date(cutoff7dMs);
 
     // Prepare last 7 UTC day buckets (oldest -> newest)
     const dailySeries = [];
@@ -718,42 +716,10 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
       bucketByDate.set(dateKey, entry);
     }
 
-    // Aggregate Firebase Auth users (up to 5 pages / 5,000 users)
-    let totalUsers = 0;
-    let newUsers24h = 0;
-    let newUsers7d = 0;
-    let authActive24h = 0;
-    let authActive7d = 0;
-    let pageToken = undefined;
-    for (let page = 0; page < 5; page++) {
-      const result = await adminAuth.listUsers(1000, pageToken);
-      for (const user of result.users) {
-        totalUsers += 1;
-        const createdMs = toMillis(user.metadata?.creationTime);
-        const lastSignInMs = toMillis(user.metadata?.lastSignInTime);
-        const lastRefreshMs = toMillis(user.metadata?.lastRefreshTime);
-        const activeMs = Math.max(createdMs, lastSignInMs, lastRefreshMs);
-
-        if (createdMs >= cutoff24hMs) newUsers24h += 1;
-        if (createdMs >= cutoff7dMs) newUsers7d += 1;
-        if (activeMs >= cutoff24hMs) authActive24h += 1;
-        if (activeMs >= cutoff7dMs) authActive7d += 1;
-
-        if (createdMs > 0) {
-          const bucket = bucketByDate.get(new Date(createdMs).toISOString().slice(0, 10));
-          if (bucket) bucket.newUsers += 1;
-        }
-      }
-      if (!result.pageToken) break;
-      pageToken = result.pageToken;
-    }
-
-    // Run Firestore metadata & count aggregations in parallel
+    // Run Firestore metadata & count aggregations in parallel (avoids adminAuth.listUsers IAM limit)
     const [
+      usersSnap,
       couplesSnap,
-      profileUsers,
-      profileActive24h,
-      profileActive7d,
       notesCount,
       gamesCount,
       memoriesCount,
@@ -764,10 +730,8 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
       doodlesCount,
       metricsSnap,
     ] = await Promise.all([
+      db.collection('users').select('updatedAt').limit(5000).get(),
       db.collection('couples').select('memberIds', 'createdAt', 'updatedAt').limit(2000).get(),
-      safeCount(db.collection('users'), 'users'),
-      safeCount(db.collection('users').where('updatedAt', '>=', cutoff24hDate), 'users.active24h'),
-      safeCount(db.collection('users').where('updatedAt', '>=', cutoff7dDate), 'users.active7d'),
       safeCount(db.collectionGroup('notes'), 'notes'),
       safeCount(db.collectionGroup('games'), 'games'),
       safeCount(db.collectionGroup('memories'), 'memories'),
@@ -781,6 +745,32 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
         return null;
       }),
     ]);
+
+    const totalUsers = usersSnap.size;
+    let newUsers24h = 0;
+    let newUsers7d = 0;
+    let activeUsers24h = 0;
+    let activeUsers7d = 0;
+
+    for (const docSnap of usersSnap.docs) {
+      const data = docSnap.data();
+      const createdMs = toMillis(docSnap.createTime);
+      const activeMs = Math.max(
+        createdMs,
+        toMillis(docSnap.updateTime),
+        toMillis(data?.updatedAt)
+      );
+
+      if (createdMs >= cutoff24hMs) newUsers24h += 1;
+      if (createdMs >= cutoff7dMs) newUsers7d += 1;
+      if (activeMs >= cutoff24hMs) activeUsers24h += 1;
+      if (activeMs >= cutoff7dMs) activeUsers7d += 1;
+
+      if (createdMs > 0) {
+        const bucket = bucketByDate.get(new Date(createdMs).toISOString().slice(0, 10));
+        if (bucket) bucket.newUsers += 1;
+      }
+    }
 
     let totalCouples = 0;
     let pairedCouples = 0;
@@ -817,15 +807,13 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
     const apkTotal = typeof metricsData?.apkDownloads === 'number' ? metricsData.apkDownloads : 0;
     const lastApkMs = toMillis(metricsData?.lastApkDownloadAt);
 
-    const activeUsers24h = Math.max(authActive24h, profileActive24h ?? 0);
-    const activeUsers7d = Math.max(authActive7d, profileActive7d ?? 0);
     const pairingRate = totalCouples > 0 ? Math.round((pairedCouples / totalCouples) * 100) : 0;
 
     return res.json({
       generatedAt: new Date(nowMs).toISOString(),
       users: {
         total: totalUsers,
-        profiles: profileUsers,
+        profiles: totalUsers,
         new24h: newUsers24h,
         new7d: newUsers7d,
         active24h: activeUsers24h,
