@@ -69,3 +69,80 @@ export function submitDailyPrompt(coupleId: string, dateKey: string, answer: str
     { dateKey, answer }
   );
 }
+
+export interface ApiError extends Error {
+  status?: number;
+}
+
+async function authedGet<T>(url: string): Promise<T> {
+  const user = auth.currentUser;
+  if (!user) {
+    const err = new Error('Please sign in first.') as ApiError;
+    err.status = 401;
+    throw err;
+  }
+  const token = await user.getIdToken();
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error || 'Something went wrong. Please try again.') as ApiError;
+    err.status = res.status;
+    throw err;
+  }
+  return data as T;
+}
+
+export interface AdminStatsResponse {
+  generatedAt: string;
+  users: {
+    total: number;
+    profiles: number | null;
+    new24h: number;
+    new7d: number;
+    active24h: number;
+    active7d: number;
+  };
+  couples: {
+    total: number;
+    paired: number;
+    waiting: number;
+    pairingRate: number;
+    new24h: number;
+    new7d: number;
+    active24h: number;
+    active7d: number;
+  };
+  engagement: {
+    notes: number | null;
+    games: number | null;
+    memories: number | null;
+    dailyPrompts: number | null;
+    pings: number | null;
+    bucketItems: number | null;
+    milestones: number | null;
+    doodles: number | null;
+  };
+  downloads: {
+    apkTotal: number;
+    lastApkDownloadAt: string | null;
+  };
+  dailySeries: {
+    date: string;
+    label: string;
+    newUsers: number;
+    newCouples: number;
+  }[];
+  console: {
+    projectId: string;
+    databaseId: string;
+  };
+}
+
+export function fetchAdminStats() {
+  return authedGet<AdminStatsResponse>('/api/admin/stats');
+}

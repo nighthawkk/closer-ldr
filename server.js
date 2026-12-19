@@ -100,6 +100,44 @@ async function requireAuth(req, res, next) {
   }
 }
 
+const ADMIN_EMAILS = new Set(
+  (process.env.ADMIN_EMAILS || 'akdapunk@gmail.com')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean)
+);
+
+function requireAdmin(req, res, next) {
+  const email = typeof req.user?.email === 'string' ? req.user.email.toLowerCase() : '';
+  if (!req.user?.email_verified || !email || !ADMIN_EMAILS.has(email)) {
+    return res.status(403).json({ error: 'Admin access restricted to the app owner.' });
+  }
+  return next();
+}
+
+function toMillis(value) {
+  if (!value) return 0;
+  if (typeof value === 'string' || typeof value === 'number') {
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value.toMillis === 'function') {
+    const ms = value.toMillis();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  return 0;
+}
+
+async function safeCount(queryRef, label) {
+  try {
+    const snap = await queryRef.count().get();
+    return snap.data().count;
+  } catch (err) {
+    console.error(`Admin count failed for ${label}:`, err?.message || err);
+    return null;
+  }
+}
+
 async function ensureCoupleMember(coupleId, uid) {
   const ref = db.collection('couples').doc(coupleId);
   const snap = await ref.get();
@@ -654,11 +692,200 @@ app.post('/api/couples/:coupleId/daily-prompt', requireAuth, async (req, res) =>
   }
 });
 
+// Owner-only aggregate stats (zero private content, zero PII returned)
+app.get('/api/admin/stats', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const nowMs = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const cutoff24hMs = nowMs - dayMs;
+    const cutoff7dMs = nowMs - 7 * dayMs;
+    const cutoff24hDate = new Date(cutoff24hMs);
+    const cutoff7dDate = new Date(cutoff7dMs);
+
+    // Prepare last 7 UTC day buckets (oldest -> newest)
+    const dailySeries = [];
+    const bucketByDate = new Map();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(nowMs - i * dayMs);
+      const dateKey = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      });
+      const entry = { date: dateKey, label, newUsers: 0, newCouples: 0 };
+      dailySeries.push(entry);
+      bucketByDate.set(dateKey, entry);
+    }
+
+    // Aggregate Firebase Auth users (up to 5 pages / 5,000 users)
+    let totalUsers = 0;
+    let newUsers24h = 0;
+    let newUsers7d = 0;
+    let authActive24h = 0;
+    let authActive7d = 0;
+    let pageToken = undefined;
+    for (let page = 0; page < 5; page++) {
+      const result = await adminAuth.listUsers(1000, pageToken);
+      for (const user of result.users) {
+        totalUsers += 1;
+        const createdMs = toMillis(user.metadata?.creationTime);
+        const lastSignInMs = toMillis(user.metadata?.lastSignInTime);
+        const lastRefreshMs = toMillis(user.metadata?.lastRefreshTime);
+        const activeMs = Math.max(createdMs, lastSignInMs, lastRefreshMs);
+
+        if (createdMs >= cutoff24hMs) newUsers24h += 1;
+        if (createdMs >= cutoff7dMs) newUsers7d += 1;
+        if (activeMs >= cutoff24hMs) authActive24h += 1;
+        if (activeMs >= cutoff7dMs) authActive7d += 1;
+
+        if (createdMs > 0) {
+          const bucket = bucketByDate.get(new Date(createdMs).toISOString().slice(0, 10));
+          if (bucket) bucket.newUsers += 1;
+        }
+      }
+      if (!result.pageToken) break;
+      pageToken = result.pageToken;
+    }
+
+    // Run Firestore metadata & count aggregations in parallel
+    const [
+      couplesSnap,
+      profileUsers,
+      profileActive24h,
+      profileActive7d,
+      notesCount,
+      gamesCount,
+      memoriesCount,
+      dailyPromptsCount,
+      pingsCount,
+      bucketItemsCount,
+      milestonesCount,
+      doodlesCount,
+      metricsSnap,
+    ] = await Promise.all([
+      db.collection('couples').select('memberIds', 'createdAt', 'updatedAt').limit(2000).get(),
+      safeCount(db.collection('users'), 'users'),
+      safeCount(db.collection('users').where('updatedAt', '>=', cutoff24hDate), 'users.active24h'),
+      safeCount(db.collection('users').where('updatedAt', '>=', cutoff7dDate), 'users.active7d'),
+      safeCount(db.collectionGroup('notes'), 'notes'),
+      safeCount(db.collectionGroup('games'), 'games'),
+      safeCount(db.collectionGroup('memories'), 'memories'),
+      safeCount(db.collectionGroup('daily_prompts'), 'daily_prompts'),
+      safeCount(db.collectionGroup('pings'), 'pings'),
+      safeCount(db.collectionGroup('bucket_items'), 'bucket_items'),
+      safeCount(db.collectionGroup('milestones'), 'milestones'),
+      safeCount(db.collectionGroup('doodles'), 'doodles'),
+      db.collection('app_metrics').doc('global').get().catch((err) => {
+        console.error('Admin metrics read failed:', err?.message || err);
+        return null;
+      }),
+    ]);
+
+    let totalCouples = 0;
+    let pairedCouples = 0;
+    let waitingCouples = 0;
+    let newCouples24h = 0;
+    let newCouples7d = 0;
+    let activeCouples24h = 0;
+    let activeCouples7d = 0;
+
+    for (const docSnap of couplesSnap.docs) {
+      const data = docSnap.data();
+      totalCouples += 1;
+      const members = Array.isArray(data.memberIds) ? data.memberIds : [];
+      if (members.length >= 2) {
+        pairedCouples += 1;
+      } else if (members.length === 1) {
+        waitingCouples += 1;
+      }
+
+      const createdMs = toMillis(data.createdAt);
+      const updatedMs = Math.max(createdMs, toMillis(data.updatedAt));
+      if (createdMs >= cutoff24hMs) newCouples24h += 1;
+      if (createdMs >= cutoff7dMs) newCouples7d += 1;
+      if (updatedMs >= cutoff24hMs) activeCouples24h += 1;
+      if (updatedMs >= cutoff7dMs) activeCouples7d += 1;
+
+      if (createdMs > 0) {
+        const bucket = bucketByDate.get(new Date(createdMs).toISOString().slice(0, 10));
+        if (bucket) bucket.newCouples += 1;
+      }
+    }
+
+    const metricsData = metricsSnap && metricsSnap.exists ? metricsSnap.data() : null;
+    const apkTotal = typeof metricsData?.apkDownloads === 'number' ? metricsData.apkDownloads : 0;
+    const lastApkMs = toMillis(metricsData?.lastApkDownloadAt);
+
+    const activeUsers24h = Math.max(authActive24h, profileActive24h ?? 0);
+    const activeUsers7d = Math.max(authActive7d, profileActive7d ?? 0);
+    const pairingRate = totalCouples > 0 ? Math.round((pairedCouples / totalCouples) * 100) : 0;
+
+    return res.json({
+      generatedAt: new Date(nowMs).toISOString(),
+      users: {
+        total: totalUsers,
+        profiles: profileUsers,
+        new24h: newUsers24h,
+        new7d: newUsers7d,
+        active24h: activeUsers24h,
+        active7d: activeUsers7d,
+      },
+      couples: {
+        total: totalCouples,
+        paired: pairedCouples,
+        waiting: waitingCouples,
+        pairingRate,
+        new24h: newCouples24h,
+        new7d: newCouples7d,
+        active24h: activeCouples24h,
+        active7d: activeCouples7d,
+      },
+      engagement: {
+        notes: notesCount,
+        games: gamesCount,
+        memories: memoriesCount,
+        dailyPrompts: dailyPromptsCount,
+        pings: pingsCount,
+        bucketItems: bucketItemsCount,
+        milestones: milestonesCount,
+        doodles: doodlesCount,
+      },
+      downloads: {
+        apkTotal,
+        lastApkDownloadAt: lastApkMs > 0 ? new Date(lastApkMs).toISOString() : null,
+      },
+      dailySeries,
+      console: {
+        projectId: firebaseConfig.projectId,
+        databaseId: firebaseConfig.firestoreDatabaseId,
+      },
+    });
+  } catch (err) {
+    console.error('Admin stats error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not load app stats.' });
+  }
+});
+
 // Direct Android APK download (zero external attribution)
-app.get('/download/closer-ldr.apk', (_req, res) => {
+app.get('/download/closer-ldr.apk', (req, res) => {
   const apkPath = path.join(__dirname, 'downloads', 'closer-ldr.apk');
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({ error: 'Android APK not available right now.' });
+  }
+  if (req.method === 'GET') {
+    db.collection('app_metrics')
+      .doc('global')
+      .set(
+        {
+          apkDownloads: FieldValue.increment(1),
+          lastApkDownloadAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      )
+      .catch((err) => {
+        console.error('APK download counter error:', err?.message || err);
+      });
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
   return res.download(apkPath, 'Closer-Android.apk');

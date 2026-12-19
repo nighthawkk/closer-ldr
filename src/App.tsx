@@ -71,6 +71,7 @@ import { UsTab } from './components/UsTab';
 import { MemoriesTab } from './components/MemoriesTab';
 import { PairingSheet } from './components/PairingSheet';
 import { InstallAppModal } from './components/InstallAppModal';
+import { AdminStatsView } from './components/AdminStatsView';
 import { FloatingHearts, type HeartBurstItem } from './components/FloatingHearts';
 
 const PREVIEW_ME: UserProfile = {
@@ -189,8 +190,17 @@ function initialTabFromUrl(): TabId {
   return 'home';
 }
 
+function isAdminRouteFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.pathname === '/admin' ||
+    new URLSearchParams(window.location.search).get('admin') === '1'
+  );
+}
+
 export default function App() {
   const [tab, setTab] = useState<TabId>(initialTabFromUrl);
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminRouteFromUrl);
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -232,6 +242,19 @@ export default function App() {
       }
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setIsAdminRoute(isAdminRouteFromUrl());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const exitAdminRoute = useCallback(() => {
+    window.history.pushState({}, '', '/');
+    setIsAdminRoute(false);
   }, []);
 
   const showToast = useCallback((msg: string) => {
@@ -836,7 +859,14 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1">
-        {!authReady ? (
+        {isAdminRoute ? (
+          <AdminStatsView
+            signedIn={Boolean(fbUser)}
+            authReady={authReady}
+            onGoogleSignIn={handleGoogleSignIn}
+            onExitAdmin={exitAdminRoute}
+          />
+        ) : !authReady ? (
           <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
             <Heart className="h-8 w-8 animate-soft-pulse fill-[#E56B8A] text-[#E56B8A]" />
             <p className="font-hand text-2xl text-[#8C6D7E]">Warming up your cozy space…</p>
@@ -910,26 +940,28 @@ export default function App() {
       </main>
 
       {/* Floating Bottom Glass Navigation */}
-      <nav className="fixed right-0 bottom-0 left-0 z-40 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]">
-        <div className="closer-glass grid w-full max-w-md grid-cols-5 rounded-[28px] p-1.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setTab(item.id)}
-                className={`flex flex-col items-center justify-center rounded-[22px] py-2 transition ${
-                  active ? 'closer-gradient text-white shadow-sm' : 'text-[#8C6D7E] hover:text-[#C94D6E]'
-                }`}
-              >
-                <Icon className={`h-4 w-4 ${active && item.id === 'us' ? 'fill-white' : ''}`} />
-                <span className="mt-1 text-[10px] font-bold">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {!isAdminRoute && (
+        <nav className="fixed right-0 bottom-0 left-0 z-40 flex justify-center px-4 pb-[max(14px,env(safe-area-inset-bottom))]">
+          <div className="closer-glass grid w-full max-w-md grid-cols-5 rounded-[28px] p-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`flex flex-col items-center justify-center rounded-[22px] py-2 transition ${
+                    active ? 'closer-gradient text-white shadow-sm' : 'text-[#8C6D7E] hover:text-[#C94D6E]'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${active && item.id === 'us' ? 'fill-white' : ''}`} />
+                  <span className="mt-1 text-[10px] font-bold">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       {/* Toast */}
       {toast && (
