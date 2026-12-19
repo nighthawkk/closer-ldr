@@ -415,7 +415,7 @@ export default function App() {
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'couples', coupleId, 'games'), orderBy('createdAt', 'desc'), limit(20)),
+        query(collection(db, 'couples', coupleId, 'games'), orderBy('createdAt', 'desc'), limit(100)),
         (snap) => setGames(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CoupleGame, 'id'>) }))),
         (err) => handleFirestoreError(err, OperationType.LIST, `couples/${coupleId}/games`)
       )

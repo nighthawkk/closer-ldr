@@ -1,5 +1,16 @@
-import React, { useState } from 'react';
-import { Sparkles, RotateCcw, Heart, Trophy, Grid3X3, CircleDot, MessageCircleHeart, Share2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Sparkles,
+  RotateCcw,
+  Heart,
+  Trophy,
+  Crown,
+  Flame,
+  Grid3X3,
+  CircleDot,
+  MessageCircleHeart,
+  Share2,
+} from 'lucide-react';
 import type { CoupleGame, GameType } from '../types';
 import { WYR_PROMPTS } from '../data/prompts';
 import { generateWyrStoryCard, type StoryCardResult } from '../lib/storyCard';
@@ -16,6 +27,15 @@ interface GamesTabProps {
   onPlayMove: (gameId: string, payload: { index?: number; col?: number; choice?: 'A' | 'B' }) => Promise<void>;
 }
 
+type ScoreFilter = 'all' | 'tictactoe' | 'connect4';
+
+interface CompetitiveStats {
+  mine: number;
+  theirs: number;
+  draws: number;
+  total: number;
+}
+
 export const GamesTab: React.FC<GamesTabProps> = ({
   currentUid,
   myName,
@@ -27,11 +47,92 @@ export const GamesTab: React.FC<GamesTabProps> = ({
   onPlayMove,
 }) => {
   const [selectedType, setSelectedType] = useState<GameType>('tictactoe');
+  const [scoreFilter, setScoreFilter] = useState<ScoreFilter>('all');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [shareCard, setShareCard] = useState<StoryCardResult | null>(null);
 
   const latestOfType = games.find((g) => g.gameType === selectedType) || null;
+  const myFirst = myName.trim().split(/\s+/)[0] || 'You';
+  const partnerFirst = partnerName.trim().split(/\s+/)[0] || 'Partner';
+  const boardOppName = hasPartner ? partnerFirst : 'Cupid Bot';
+
+  const scoreboard = useMemo(() => {
+    const completed = games.filter((g) => {
+      if (g.status !== 'completed') return false;
+      return hasPartner ? g.mode !== 'cupid' : g.mode === 'cupid';
+    });
+
+    const ttt: CompetitiveStats = { mine: 0, theirs: 0, draws: 0, total: 0 };
+    const c4: CompetitiveStats = { mine: 0, theirs: 0, draws: 0, total: 0 };
+    let wyrMatches = 0;
+    let wyrTotal = 0;
+
+    for (const g of completed) {
+      if (g.gameType === 'wyr') {
+        wyrTotal += 1;
+        if (g.winner === 'match') wyrMatches += 1;
+        continue;
+      }
+      const target = g.gameType === 'tictactoe' ? ttt : c4;
+      target.total += 1;
+      if (g.winner === 'draw') target.draws += 1;
+      else if (g.winner === currentUid) target.mine += 1;
+      else if (g.winner) target.theirs += 1;
+    }
+
+    const allCompetitive: CompetitiveStats = {
+      mine: ttt.mine + c4.mine,
+      theirs: ttt.theirs + c4.theirs,
+      draws: ttt.draws + c4.draws,
+      total: ttt.total + c4.total,
+    };
+
+    // Active consecutive win streak across competitive rounds (newest first)
+    const competitive = completed.filter((g) => g.gameType !== 'wyr');
+    let streakHolder: 'me' | 'them' | null = null;
+    let streakCount = 0;
+    for (const g of competitive) {
+      if (g.winner === 'draw' || !g.winner) break;
+      const side: 'me' | 'them' = g.winner === currentUid ? 'me' : 'them';
+      if (!streakHolder) {
+        streakHolder = side;
+        streakCount = 1;
+      } else if (streakHolder === side) {
+        streakCount += 1;
+      } else {
+        break;
+      }
+    }
+
+    const wyrSyncPct = wyrTotal > 0 ? Math.round((wyrMatches / wyrTotal) * 100) : 0;
+
+    return {
+      tictactoe: ttt,
+      connect4: c4,
+      allCompetitive,
+      wyr: { matches: wyrMatches, total: wyrTotal, syncPct: wyrSyncPct },
+      streak: { holder: streakHolder, count: streakCount },
+      recentCompleted: completed.slice(0, 5),
+      totalCompleted: completed.length,
+    };
+  }, [games, hasPartner, currentUid]);
+
+  const activeBoardStats: CompetitiveStats =
+    scoreFilter === 'tictactoe'
+      ? scoreboard.tictactoe
+      : scoreFilter === 'connect4'
+        ? scoreboard.connect4
+        : scoreboard.allCompetitive;
+
+  const decidedWins = activeBoardStats.mine + activeBoardStats.theirs;
+  const myBarPct = decidedWins > 0 ? Math.round((activeBoardStats.mine / decidedWins) * 100) : 50;
+  const leading: 'me' | 'them' | 'tie' =
+    activeBoardStats.mine > activeBoardStats.theirs
+      ? 'me'
+      : activeBoardStats.theirs > activeBoardStats.mine
+        ? 'them'
+        : 'tie';
 
   const handleStart = async (type: GameType) => {
     setError('');
@@ -281,7 +382,7 @@ export const GamesTab: React.FC<GamesTabProps> = ({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {latestOfType.status === 'completed' ? (
                   <Trophy className="h-4 w-4 text-[#E56B8A]" />
@@ -298,6 +399,26 @@ export const GamesTab: React.FC<GamesTabProps> = ({
                         : `Waiting for ${oppLabel} (✨)`}
                 </p>
               </div>
+              {latestOfType.gameType === 'wyr'
+                ? scoreboard.wyr.total > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F3EEFF] px-2.5 py-1 text-[10px] font-bold text-[#7D64C4]">
+                      <Heart className="h-2.5 w-2.5 fill-current" />
+                      {scoreboard.wyr.syncPct}% Sync ({scoreboard.wyr.matches}/{scoreboard.wyr.total})
+                    </span>
+                  )
+                : (() => {
+                    const stats =
+                      latestOfType.gameType === 'tictactoe'
+                        ? scoreboard.tictactoe
+                        : scoreboard.connect4;
+                    if (stats.total === 0) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FCEEF2] px-2.5 py-1 text-[10px] font-bold text-[#C94D6E]">
+                        <Trophy className="h-2.5 w-2.5" />
+                        {myFirst} {stats.mine} · {boardOppName} {stats.theirs}
+                      </span>
+                    );
+                  })()}
             </div>
 
             {latestOfType.gameType === 'tictactoe' && renderTtt(latestOfType)}
@@ -343,6 +464,221 @@ export const GamesTab: React.FC<GamesTabProps> = ({
                 >
                   <RotateCcw className="h-3.5 w-3.5" /> Play Again
                 </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Live Scoreboard */}
+      <div className="closer-card rounded-[30px] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF0F4] text-[#C94D6E]">
+              <Trophy className="h-4 w-4" />
+            </span>
+            <div>
+              <h3 className="font-serif-display text-lg font-semibold leading-tight text-[#34222E]">
+                {hasPartner ? 'Our Scoreboard' : 'Scoreboard vs Cupid Bot'}
+              </h3>
+              <p className="text-[10px] font-medium text-[#8C6D7E]">
+                {scoreboard.totalCompleted > 0
+                  ? `${scoreboard.totalCompleted} finished round${scoreboard.totalCompleted === 1 ? '' : 's'}`
+                  : 'Tracks Love Grid, Four Hearts & Would You'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex rounded-full bg-[#FCEEF2] p-0.5 text-[10px] font-bold">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'tictactoe', label: 'Love Grid' },
+                { id: 'connect4', label: 'Four Hearts' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setScoreFilter(f.id)}
+                className={`rounded-full px-2.5 py-1 transition ${
+                  scoreFilter === f.id ? 'bg-white text-[#C94D6E] shadow-xs' : 'text-[#8C6D7E]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {scoreboard.totalCompleted === 0 ? (
+          <div className="closer-soft-grad mt-4 rounded-3xl p-4 text-center">
+            <p className="text-xs font-semibold text-[#583D4D]">
+              Finish your first round to start keeping score!
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#7C6372]">
+              Wins, ties, streaks &amp; Soulmate Sync % update live.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3.5">
+            {/* Head-to-Head Hero Row */}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+              <div className="relative rounded-3xl bg-[#FFF0F4] p-3 text-center">
+                {leading === 'me' && (
+                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-[#E56B8A] px-2 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                    <Crown className="h-2.5 w-2.5" /> Lead
+                  </span>
+                )}
+                <p className="truncate text-[11px] font-bold text-[#C94D6E]">{myFirst} ❤️</p>
+                <p className="mt-0.5 font-serif-display text-3xl font-bold leading-none text-[#34222E]">
+                  {activeBoardStats.mine}
+                </p>
+                <p className="mt-1 text-[10px] font-medium text-[#8C6D7E]">
+                  {activeBoardStats.mine === 1 ? 'win' : 'wins'}
+                </p>
+              </div>
+
+              <div className="px-1 text-center">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#9B7A8B]">
+                  Ties
+                </p>
+                <p className="font-serif-display text-lg font-bold text-[#583D4D]">
+                  {activeBoardStats.draws}
+                </p>
+                <p className="text-[9px] text-[#9B7A8B]">
+                  {activeBoardStats.total} {activeBoardStats.total === 1 ? 'rd' : 'rds'}
+                </p>
+              </div>
+
+              <div className="relative rounded-3xl bg-[#F4F0FF] p-3 text-center">
+                {leading === 'them' && (
+                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 inline-flex items-center gap-0.5 rounded-full bg-[#9B89D9] px-2 py-0.5 text-[9px] font-bold text-white shadow-xs">
+                    <Crown className="h-2.5 w-2.5" /> Lead
+                  </span>
+                )}
+                <p className="truncate text-[11px] font-bold text-[#7D64C4]">{boardOppName} ✨</p>
+                <p className="mt-0.5 font-serif-display text-3xl font-bold leading-none text-[#34222E]">
+                  {activeBoardStats.theirs}
+                </p>
+                <p className="mt-1 text-[10px] font-medium text-[#8C6D7E]">
+                  {activeBoardStats.theirs === 1 ? 'win' : 'wins'}
+                </p>
+              </div>
+            </div>
+
+            {/* Tug-of-War Win Share Bar */}
+            <div>
+              <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#F4F0FF]">
+                <div
+                  className="closer-gradient h-full transition-all duration-500"
+                  style={{ width: `${myBarPct}%` }}
+                />
+                <div
+                  className="h-full bg-[#9B89D9] transition-all duration-500"
+                  style={{ width: `${100 - myBarPct}%` }}
+                />
+              </div>
+              {decidedWins > 0 && (
+                <div className="mt-1 flex justify-between text-[9px] font-bold text-[#9B7A8B]">
+                  <span>{myBarPct}%</span>
+                  <span>{100 - myBarPct}%</span>
+                </div>
+              )}
+            </div>
+
+            {/* Win Streak Pill */}
+            {scoreboard.streak.count >= 2 && scoreboard.streak.holder && (
+              <div className="flex justify-center">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#FFF4EC] px-3 py-1 text-[11px] font-bold text-[#C86649]">
+                  <Flame className="h-3.5 w-3.5" />
+                  {scoreboard.streak.holder === 'me' ? myFirst : boardOppName} is on a{' '}
+                  {scoreboard.streak.count}-win streak!
+                </span>
+              </div>
+            )}
+
+            {/* Per-Game Breakdown */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-2xl bg-[#FFF9FA] p-2.5 text-center">
+                <p className="text-[10px] font-bold text-[#7C6372]">Love Grid</p>
+                <p className="mt-0.5 text-xs font-extrabold text-[#34222E]">
+                  {scoreboard.tictactoe.total > 0
+                    ? `${scoreboard.tictactoe.mine} – ${scoreboard.tictactoe.theirs}`
+                    : '—'}
+                </p>
+                <p className="text-[9px] text-[#9B7A8B]">
+                  {scoreboard.tictactoe.draws > 0
+                    ? `${scoreboard.tictactoe.draws} tie${scoreboard.tictactoe.draws === 1 ? '' : 's'}`
+                    : `${scoreboard.tictactoe.total} played`}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#FFF9FA] p-2.5 text-center">
+                <p className="text-[10px] font-bold text-[#7C6372]">Four Hearts</p>
+                <p className="mt-0.5 text-xs font-extrabold text-[#34222E]">
+                  {scoreboard.connect4.total > 0
+                    ? `${scoreboard.connect4.mine} – ${scoreboard.connect4.theirs}`
+                    : '—'}
+                </p>
+                <p className="text-[9px] text-[#9B7A8B]">
+                  {scoreboard.connect4.draws > 0
+                    ? `${scoreboard.connect4.draws} tie${scoreboard.connect4.draws === 1 ? '' : 's'}`
+                    : `${scoreboard.connect4.total} played`}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F4F0FF] p-2.5 text-center">
+                <p className="text-[10px] font-bold text-[#7D64C4]">Would You</p>
+                <p className="mt-0.5 text-xs font-extrabold text-[#34222E]">
+                  {scoreboard.wyr.total > 0 ? `${scoreboard.wyr.syncPct}%` : '—'}
+                </p>
+                <p className="text-[9px] text-[#7A63C2]">
+                  {scoreboard.wyr.total > 0
+                    ? `${scoreboard.wyr.matches}/${scoreboard.wyr.total} matched`
+                    : '0 played'}
+                </p>
+              </div>
+            </div>
+
+            {/* Recent Rounds */}
+            {scoreboard.recentCompleted.length > 0 && (
+              <div className="border-t border-[#F7E5EA] pt-3">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#9B7A8B]">
+                  Recent Rounds
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {scoreboard.recentCompleted.map((g) => {
+                    const label =
+                      g.gameType === 'tictactoe'
+                        ? 'Love Grid'
+                        : g.gameType === 'connect4'
+                          ? 'Four Hearts'
+                          : 'Would You';
+                    const outcome =
+                      g.gameType === 'wyr'
+                        ? g.winner === 'match'
+                          ? 'Match 💕'
+                          : 'Different'
+                        : g.winner === 'draw'
+                          ? 'Tie'
+                          : g.winner === currentUid
+                            ? `${myFirst} won`
+                            : `${boardOppName} won`;
+                    const pillClass =
+                      g.winner === currentUid || g.winner === 'match'
+                        ? 'bg-[#FFF0F4] text-[#C94D6E]'
+                        : g.winner === 'draw' || g.gameType === 'wyr'
+                          ? 'bg-[#FFF9FA] text-[#7C6372]'
+                          : 'bg-[#F4F0FF] text-[#7D64C4]';
+                    return (
+                      <span
+                        key={g.id}
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${pillClass}`}
+                      >
+                        <span className="opacity-75">{label}:</span> {outcome}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
