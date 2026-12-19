@@ -180,3 +180,22 @@ export function notifyPartner(
 ) {
   return authedPost<{ ok: boolean }>(`/api/couples/${coupleId}/notify`, payload);
 }
+
+export async function reportForegroundPresence(visible: boolean): Promise<void> {
+  try {
+    const user = auth.currentUser;
+    if (!user) return;
+    const token = await user.getIdToken();
+    await fetch('/api/push/presence', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ visible }),
+      keepalive: true,
+    });
+  } catch {
+    // ignore transient presence errors
+  }
+}

@@ -196,6 +196,17 @@ async function getSenderDisplayName(uid, fallback = 'Your love') {
   }
 }
 
+const FOREGROUND_TTL_MS = 40 * 1000;
+const activeForegroundByUid = new Map();
+
+function isUserForeground(uid) {
+  const lastMs = activeForegroundByUid.get(uid);
+  if (!lastMs) return false;
+  if (Date.now() - lastMs < FOREGROUND_TTL_MS) return true;
+  activeForegroundByUid.delete(uid);
+  return false;
+}
+
 async function sendPushToUid(targetUid, payload) {
   if (!targetUid || targetUid === 'CUPID_BOT') return 0;
   await getVapidKeys();
@@ -207,6 +218,7 @@ async function sendPushToUid(targetUid, payload) {
     body: cleanStr(payload.body || 'Someone special sent you a sweet update.', 180),
     url: typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/',
     tag: cleanStr(payload.tag || 'closer-update', 48, 'closer-update'),
+    forceShow: Boolean(payload.forceShow),
   });
 
   let sent = 0;
@@ -244,6 +256,9 @@ async function sendPushToPartner(coupleId, senderUid, payload) {
   const memberIds = Array.isArray(snap.data()?.memberIds) ? snap.data().memberIds : [];
   const partnerUid = memberIds.find((id) => id && id !== senderUid);
   if (!partnerUid) return 0;
+  if (!payload.forceShow && isUserForeground(partnerUid)) {
+    return 0;
+  }
   return sendPushToUid(partnerUid, payload);
 }
 
@@ -1123,6 +1138,16 @@ app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
   }
 });
 
+app.post('/api/push/presence', requireAuth, (req, res) => {
+  const visible = Boolean(req.body?.visible);
+  if (visible) {
+    activeForegroundByUid.set(req.user.uid, Date.now());
+  } else {
+    activeForegroundByUid.delete(req.user.uid);
+  }
+  return res.json({ ok: true });
+});
+
 app.post('/api/push/test', requireAuth, async (req, res) => {
   try {
     const sent = await sendPushToUid(req.user.uid, {
@@ -1130,6 +1155,7 @@ app.post('/api/push/test', requireAuth, async (req, res) => {
       body: 'You will get cozy alerts for pings, notes, games, prompts & Polaroids.',
       url: '/?tab=home',
       tag: 'closer-test',
+      forceShow: true,
     });
     return res.json({ ok: true, sent });
   } catch (err) {

@@ -43,6 +43,7 @@ import {
   createGame,
   joinCoupleSpace,
   notifyPartner,
+  reportForegroundPresence,
   submitDailyPrompt,
   submitGameMove,
 } from './lib/api';
@@ -239,6 +240,39 @@ export default function App() {
     });
     return () => {
       cancelled = true;
+    };
+  }, [fbUser]);
+
+  // Report foreground visibility so partner pushes are suppressed while Closer is open on screen
+  useEffect(() => {
+    if (!fbUser) return;
+    const sendVisible = () => {
+      void reportForegroundPresence(document.visibilityState === 'visible');
+    };
+    const onFocus = () => {
+      void reportForegroundPresence(true);
+    };
+    const onPageHide = () => {
+      void reportForegroundPresence(false);
+    };
+
+    sendVisible();
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void reportForegroundPresence(true);
+      }
+    }, 25_000);
+
+    document.addEventListener('visibilitychange', sendVisible);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', sendVisible);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pagehide', onPageHide);
+      void reportForegroundPresence(false);
     };
   }, [fbUser]);
   const [authNotice, setAuthNotice] = useState<{ message: string; needsExternalBrowser?: boolean } | null>(null);

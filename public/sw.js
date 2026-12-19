@@ -12,6 +12,7 @@ self.addEventListener('push', (event) => {
     body: 'Your favorite person sent you something sweet.',
     url: '/',
     tag: 'closer-default',
+    forceShow: false,
   };
 
   if (event.data) {
@@ -23,6 +24,7 @@ self.addEventListener('push', (event) => {
           body: typeof parsed.body === 'string' && parsed.body ? parsed.body : payload.body,
           url: typeof parsed.url === 'string' && parsed.url.startsWith('/') ? parsed.url : '/',
           tag: typeof parsed.tag === 'string' && parsed.tag ? parsed.tag : payload.tag,
+          forceShow: Boolean(parsed.forceShow),
         };
       }
     } catch {
@@ -36,14 +38,31 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url },
-    })
+    (async () => {
+      if (!payload.forceShow) {
+        const clientList = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        const isAppVisible = clientList.some(
+          (client) =>
+            client.url.startsWith(self.location.origin) &&
+            (client.visibilityState === 'visible' || client.focused)
+        );
+        if (isAppVisible) {
+          return;
+        }
+      }
+
+      await self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: payload.tag,
+        renotify: true,
+        data: { url: payload.url },
+      });
+    })()
   );
 });
 

@@ -96,6 +96,7 @@ export async function syncExistingSubscriptionIfGranted(): Promise<boolean> {
     if (getPushSupportStatus() !== 'ready') return false;
     if (Notification.permission !== 'granted') return false;
     const reg = await registerServiceWorker();
+    reg.update().catch(() => {});
     const sub = await reg.pushManager.getSubscription();
     if (!sub) return false;
     await savePushSubscription(sub.toJSON());
