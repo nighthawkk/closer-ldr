@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import * as webpush from 'web-push';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -136,6 +137,128 @@ async function safeCount(queryRef, label) {
     console.error(`Admin count failed for ${label}:`, err?.message || err);
     return null;
   }
+}
+
+const VAPID_SUBJECT = 'https://closer-ldr-app.cloud.run';
+let cachedVapidKeys = null;
+let vapidInitPromise = null;
+
+async function getVapidKeys() {
+  if (cachedVapidKeys) return cachedVapidKeys;
+  if (vapidInitPromise) return vapidInitPromise;
+
+  vapidInitPromise = (async () => {
+    const envPub = (process.env.VAPID_PUBLIC_KEY || '').trim();
+    const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    let keys;
+    if (envPub && envPriv) {
+      keys = { publicKey: envPub, privateKey: envPriv };
+    } else {
+      const cfgRef = db.collection('app_config').doc('web_push');
+      keys = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(cfgRef);
+        const existing = snap.exists ? snap.data() : null;
+        if (existing?.publicKey && existing?.privateKey) {
+          return { publicKey: existing.publicKey, privateKey: existing.privateKey };
+        }
+        const generated = webpush.generateVAPIDKeys();
+        tx.set(cfgRef, {
+          publicKey: generated.publicKey,
+          privateKey: generated.privateKey,
+          subject: VAPID_SUBJECT,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        return generated;
+      });
+    }
+    webpush.setVapidDetails(VAPID_SUBJECT, keys.publicKey, keys.privateKey);
+    cachedVapidKeys = keys;
+    return keys;
+  })().catch((err) => {
+    vapidInitPromise = null;
+    throw err;
+  });
+
+  return vapidInitPromise;
+}
+
+function subDocId(endpoint) {
+  return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
+}
+
+async function getSenderDisplayName(uid, fallback = 'Your love') {
+  try {
+    const snap = await db.collection('users').doc(uid).get();
+    const name = snap.exists ? cleanStr(snap.data()?.displayName, 40) : '';
+    return name || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function sendPushToUid(targetUid, payload) {
+  if (!targetUid || targetUid === 'CUPID_BOT') return 0;
+  await getVapidKeys();
+  const snap = await db.collection('push_subscriptions').where('uid', '==', targetUid).get();
+  if (snap.empty) return 0;
+
+  const body = JSON.stringify({
+    title: cleanStr(payload.title || 'Closer', 80, 'Closer'),
+    body: cleanStr(payload.body || 'Someone special sent you a sweet update.', 180),
+    url: typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : '/',
+    tag: cleanStr(payload.tag || 'closer-update', 48, 'closer-update'),
+  });
+
+  let sent = 0;
+  await Promise.all(
+    snap.docs.map(async (docSnap) => {
+      const sub = docSnap.data();
+      if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
+        await docSnap.ref.delete().catch(() => {});
+        return;
+      }
+      try {
+        await webpush.sendNotification(
+          { endpoint: sub.endpoint, keys: sub.keys },
+          body,
+          { TTL: 43200, urgency: 'high' }
+        );
+        sent += 1;
+      } catch (err) {
+        const code = err?.statusCode;
+        if (code === 404 || code === 410) {
+          await docSnap.ref.delete().catch(() => {});
+        } else {
+          console.error('Web Push delivery failed:', code || err?.message || err);
+        }
+      }
+    })
+  );
+  return sent;
+}
+
+async function sendPushToPartner(coupleId, senderUid, payload) {
+  if (!coupleId || !senderUid) return 0;
+  const snap = await db.collection('couples').doc(coupleId).get();
+  if (!snap.exists) return 0;
+  const memberIds = Array.isArray(snap.data()?.memberIds) ? snap.data().memberIds : [];
+  const partnerUid = memberIds.find((id) => id && id !== senderUid);
+  if (!partnerUid) return 0;
+  return sendPushToUid(partnerUid, payload);
+}
+
+const notifyRateMap = new Map();
+function checkNotifyRateLimit(uid) {
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const recent = (notifyRateMap.get(uid) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 20) {
+    notifyRateMap.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  notifyRateMap.set(uid, recent);
+  return true;
 }
 
 async function ensureCoupleMember(coupleId, uid) {
@@ -463,6 +586,15 @@ app.post('/api/couples/join', requireAuth, async (req, res) => {
       return { coupleId, joined: true };
     });
 
+    if (result.joined) {
+      sendPushToPartner(result.coupleId, uid, {
+        title: 'Both hearts connected! 💕',
+        body: `${displayName} just joined your Closer space.`,
+        url: '/?tab=home',
+        tag: 'closer-join',
+      }).catch(() => {});
+    }
+
     return res.json(result);
   } catch (err) {
     const status = err?.status || 500;
@@ -515,6 +647,24 @@ app.post('/api/couples/:coupleId/games', requireAuth, async (req, res) => {
     };
 
     await gameRef.set(gameDoc);
+    if (mode === 'couple') {
+      const gameLabel =
+        gameType === 'tictactoe'
+          ? 'Tic-Tac-Toe'
+          : gameType === 'connect4'
+            ? 'Connect Four'
+            : 'Would You Rather';
+      getSenderDisplayName(uid)
+        .then((sender) =>
+          sendPushToPartner(coupleId, uid, {
+            title: `${sender} started ${gameLabel} 🎮`,
+            body: 'Tap to jump in and play together!',
+            url: '/?tab=games',
+            tag: `closer-game-${gameRef.id}`,
+          })
+        )
+        .catch(() => {});
+    }
     return res.status(201).json({ id: gameRef.id, ...gameDoc, createdAt: null, updatedAt: null });
   } catch (err) {
     console.error('Create game error:', err);
@@ -637,6 +787,36 @@ app.post('/api/couples/:coupleId/games/:gameId/move', requireAuth, async (req, r
       throw Object.assign(new Error('Unsupported game type.'), { status: 400 });
     });
 
+    if (updated.mode === 'couple') {
+      getSenderDisplayName(uid)
+        .then((sender) => {
+          const isWyr = updated.gameType === 'wyr';
+          const gameLabel = isWyr
+            ? 'Would You Rather'
+            : updated.gameType === 'connect4'
+              ? 'Connect Four'
+              : 'Tic-Tac-Toe';
+          const completed = updated.status === 'completed';
+          const title = completed
+            ? isWyr
+              ? `${gameLabel} unlocked! ✨`
+              : `${gameLabel} finished! 💕`
+            : `Your turn in ${gameLabel} 🎮`;
+          const body = completed
+            ? isWyr
+              ? `${sender} answered too — tap to reveal your result!`
+              : `${sender} made the final move. Tap to see who won!`
+            : `${sender} just made a move. Tap to play!`;
+          return sendPushToPartner(coupleId, uid, {
+            title,
+            body,
+            url: '/?tab=games',
+            tag: `closer-game-${gameId}`,
+          });
+        })
+        .catch(() => {});
+    }
+
     return res.json({ id: gameId, status: updated.status, winner: updated.winner, turn: updated.turn });
   } catch (err) {
     const status = err?.status || 500;
@@ -684,6 +864,17 @@ app.post('/api/couples/:coupleId/daily-prompt', requireAuth, async (req, res) =>
         });
       }
     });
+
+    getSenderDisplayName(uid)
+      .then((sender) =>
+        sendPushToPartner(coupleId, uid, {
+          title: `${sender} answered today's prompt 💌`,
+          body: 'Answer yours to unlock their secret reply!',
+          url: '/?tab=us',
+          tag: `closer-prompt-${dateKey}`,
+        })
+      )
+      .catch(() => {});
 
     return res.json({ ok: true, dateKey, promptText });
   } catch (err) {
@@ -879,8 +1070,141 @@ app.get('/download/closer-ldr.apk', (req, res) => {
   return res.download(apkPath, 'Closer-Android.apk');
 });
 
-// Serve static Vite build
+// Web Push (VAPID) endpoints
+app.get('/api/push/vapid-public-key', async (_req, res) => {
+  try {
+    const keys = await getVapidKeys();
+    return res.json({ publicKey: keys.publicKey });
+  } catch (err) {
+    console.error('VAPID key error:', err?.message || err);
+    return res.status(500).json({ error: 'Notifications are unavailable right now.' });
+  }
+});
+
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    const endpoint = cleanStr(req.body?.endpoint, 1024);
+    const p256dh = cleanStr(req.body?.keys?.p256dh, 256);
+    const authKey = cleanStr(req.body?.keys?.auth, 256);
+
+    if (!endpoint.startsWith('https://') || !p256dh || !authKey) {
+      return res.status(400).json({ error: 'Invalid push subscription payload.' });
+    }
+
+    const id = subDocId(endpoint);
+    await db.collection('push_subscriptions').doc(id).set({
+      uid: req.user.uid,
+      endpoint,
+      keys: { p256dh, auth: authKey },
+      userAgent: cleanStr(req.headers['user-agent'] || '', 240),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Push subscribe error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not save notification settings.' });
+  }
+});
+
+app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
+  try {
+    const endpoint = cleanStr(req.body?.endpoint, 1024);
+    if (!endpoint) return res.json({ ok: true });
+
+    const ref = db.collection('push_subscriptions').doc(subDocId(endpoint));
+    const snap = await ref.get();
+    if (snap.exists && snap.data()?.uid === req.user.uid) {
+      await ref.delete();
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Push unsubscribe error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not turn off notifications.' });
+  }
+});
+
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  try {
+    const sent = await sendPushToUid(req.user.uid, {
+      title: 'Closer notifications are on! 💗',
+      body: 'You will get cozy alerts for pings, notes, games, prompts & Polaroids.',
+      url: '/?tab=home',
+      tag: 'closer-test',
+    });
+    return res.json({ ok: true, sent });
+  } catch (err) {
+    console.error('Push test error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not send test notification.' });
+  }
+});
+
+app.post('/api/couples/:coupleId/notify', requireAuth, async (req, res) => {
+  try {
+    const { coupleId } = req.params;
+    const uid = req.user.uid;
+    if (!checkNotifyRateLimit(uid)) {
+      return res.status(429).json({ error: 'Too many notifications sent. Please pause a moment.' });
+    }
+
+    const check = await ensureCoupleMember(coupleId, uid);
+    if (check.error) return res.status(check.status).json({ error: check.error });
+
+    const kind = req.body?.kind;
+    if (!['ping', 'note', 'memory'].includes(kind)) {
+      return res.status(400).json({ error: 'Invalid notification kind.' });
+    }
+
+    const sender = await getSenderDisplayName(uid);
+    let payload;
+    if (kind === 'ping') {
+      const pingType = cleanStr(req.body?.pingType, 20);
+      const pingTitleMap = {
+        heartbeat: `${sender} sent you a Heartbeat 💓`,
+        kiss: `${sender} sent you a Kiss 😘`,
+        hug: `${sender} sent you a Warm Hug 🫂`,
+        goodnight: `${sender} wished you Goodnight 🌙`,
+        missyou: `${sender} is missing you 💕`,
+      };
+      const message = cleanStr(req.body?.message, 120);
+      payload = {
+        title: pingTitleMap[pingType] || `${sender} is thinking of you 💗`,
+        body: message || 'Open Closer to feel them close.',
+        url: '/?tab=home',
+        tag: `closer-ping-${pingType || 'sweet'}`,
+      };
+    } else if (kind === 'note') {
+      const preview = cleanStr(req.body?.preview, 90);
+      payload = {
+        title: `New Love Note from ${sender} 📝`,
+        body: preview || 'Tap to read what they pinned on your board.',
+        url: '/?tab=notes',
+        tag: 'closer-note',
+      };
+    } else {
+      const preview = cleanStr(req.body?.preview, 90);
+      payload = {
+        title: `${sender} added a Polaroid 📸`,
+        body: preview || 'A new moment is waiting inside your Memory Jar.',
+        url: '/?tab=memories',
+        tag: 'closer-memory',
+      };
+    }
+
+    sendPushToPartner(coupleId, uid, payload).catch(() => {});
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Couple notify error:', err?.message || err);
+    return res.status(500).json({ error: 'Could not notify partner.' });
+  }
+});
+
+// Serve static Vite build (keep sw.js uncached so push updates ship immediately)
 const distDir = path.join(__dirname, 'dist');
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.setHeader('Content-Type', 'application/javascript; charset=UTF-8');
+  return res.sendFile(path.join(distDir, 'sw.js'));
+});
 app.use(express.static(distDir));
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) {

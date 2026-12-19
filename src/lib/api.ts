@@ -146,3 +146,37 @@ export interface AdminStatsResponse {
 export function fetchAdminStats() {
   return authedGet<AdminStatsResponse>('/api/admin/stats');
 }
+
+export async function fetchVapidPublicKey(): Promise<string> {
+  const res = await fetch('/api/push/vapid-public-key');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.publicKey) {
+    throw new Error(data?.error || 'Notifications are unavailable right now.');
+  }
+  return data.publicKey as string;
+}
+
+export function savePushSubscription(subscription: PushSubscriptionJSON) {
+  return authedPost<{ ok: boolean }>('/api/push/subscribe', {
+    endpoint: subscription.endpoint,
+    keys: subscription.keys,
+  });
+}
+
+export function removePushSubscription(endpoint: string) {
+  return authedPost<{ ok: boolean }>('/api/push/unsubscribe', { endpoint });
+}
+
+export function sendTestPush() {
+  return authedPost<{ ok: boolean; sent: number }>('/api/push/test', {});
+}
+
+export function notifyPartner(
+  coupleId: string,
+  payload:
+    | { kind: 'ping'; pingType: string; message: string }
+    | { kind: 'note'; preview: string }
+    | { kind: 'memory'; preview: string }
+) {
+  return authedPost<{ ok: boolean }>(`/api/couples/${coupleId}/notify`, payload);
+}

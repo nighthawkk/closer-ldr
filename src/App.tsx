@@ -27,6 +27,8 @@ import {
   Users,
   Moon,
   Sun,
+  Bell,
+  BellRing,
 } from 'lucide-react';
 import {
   auth,
@@ -40,9 +42,11 @@ import {
   createCoupleSpace,
   createGame,
   joinCoupleSpace,
+  notifyPartner,
   submitDailyPrompt,
   submitGameMove,
 } from './lib/api';
+import { syncExistingSubscriptionIfGranted } from './lib/push';
 import { guessBrowserTimezone, shortCityFromTz } from './lib/time';
 import { getDailyPromptForDate, getTodayDateKey } from './data/prompts';
 import type {
@@ -71,6 +75,7 @@ import { UsTab } from './components/UsTab';
 import { MemoriesTab } from './components/MemoriesTab';
 import { PairingSheet } from './components/PairingSheet';
 import { InstallAppModal } from './components/InstallAppModal';
+import { NotificationModal } from './components/NotificationModal';
 import { AdminStatsView } from './components/AdminStatsView';
 import { FloatingHearts, type HeartBurstItem } from './components/FloatingHearts';
 
@@ -220,6 +225,22 @@ export default function App() {
   const [installModal, setInstallModal] = useState<{ open: boolean; platform?: 'ios' | 'android' }>({
     open: false,
   });
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!fbUser) {
+      setPushEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    syncExistingSubscriptionIfGranted().then((active) => {
+      if (!cancelled) setPushEnabled(active);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [fbUser]);
   const [authNotice, setAuthNotice] = useState<{ message: string; needsExternalBrowser?: boolean } | null>(null);
   const [toast, setToast] = useState('');
   const [hearts, setHearts] = useState<HeartBurstItem[]>([]);
@@ -500,6 +521,11 @@ export default function App() {
         message: message.slice(0, 140),
         createdAt: serverTimestamp(),
       });
+      void notifyPartner(cid, {
+        kind: 'ping',
+        pingType: type,
+        message: message.slice(0, 120),
+      }).catch(() => {});
       triggerHeartBurst(emoji);
       showToast('Sent with love!');
     } catch (err) {
@@ -554,6 +580,10 @@ export default function App() {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      void notifyPartner(cid, {
+        kind: 'note',
+        preview: text.slice(0, 90),
+      }).catch(() => {});
       showToast('Sticky note pinned!');
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `couples/${cid}/notes`);
@@ -821,6 +851,10 @@ export default function App() {
         createdBy: fbUser.uid,
         createdAt: serverTimestamp(),
       });
+      void notifyPartner(cid, {
+        kind: 'memory',
+        preview: payload.caption.slice(0, 90),
+      }).catch(() => {});
       triggerHeartBurst('📸');
       showToast('Memory tucked in the jar!');
     } catch (err) {
@@ -865,6 +899,22 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setNotifOpen(true)}
+            className="closer-card relative flex h-8 w-8 items-center justify-center rounded-full text-[#8C6D7E] transition active:scale-95"
+            aria-label={pushEnabled ? 'Notification settings (enabled)' : 'Enable notifications'}
+            title={pushEnabled ? 'Notifications enabled' : 'Enable notifications'}
+          >
+            {pushEnabled ? (
+              <>
+                <BellRing className="h-3.5 w-3.5 text-[#E56B8A]" />
+                <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#E56B8A]" />
+              </>
+            ) : (
+              <Bell className="h-3.5 w-3.5" />
+            )}
+          </button>
           <button
             type="button"
             onClick={toggleTheme}
@@ -1053,6 +1103,18 @@ export default function App() {
         open={installModal.open}
         initialPlatform={installModal.platform}
         onClose={() => setInstallModal({ open: false })}
+      />
+
+      {/* Web Push Notifications Modal */}
+      <NotificationModal
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        signedIn={Boolean(fbUser)}
+        pushEnabled={pushEnabled}
+        onPushEnabledChange={setPushEnabled}
+        onOpenSignIn={() => setPairingOpen(true)}
+        onOpenInstallIOS={() => setInstallModal({ open: true, platform: 'ios' })}
+        onToast={showToast}
       />
     </div>
   );
