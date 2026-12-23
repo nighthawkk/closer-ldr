@@ -21,9 +21,12 @@ interface NotificationModalProps {
   open: boolean;
   onClose: () => void;
   signedIn: boolean;
+  isPaired: boolean;
+  partnerName?: string;
   pushEnabled: boolean;
   onPushEnabledChange: (enabled: boolean) => void;
   onOpenSignIn: () => void;
+  onOpenPairing: () => void;
   onOpenInstallIOS: () => void;
   onToast: (msg: string) => void;
 }
@@ -32,9 +35,12 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   open,
   onClose,
   signedIn,
+  isPaired,
+  partnerName,
   pushEnabled,
   onPushEnabledChange,
   onOpenSignIn,
+  onOpenPairing,
   onOpenInstallIOS,
   onToast,
 }) => {
@@ -215,21 +221,36 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
             <div className="rounded-3xl bg-[#ECFAF4] p-4 text-center">
               <CheckCircle2 className="mx-auto mb-2 h-8 w-8 text-[#3F7A70]" />
               <p className="font-serif-display text-lg font-semibold text-[#34222E]">
-                Alerts are turned on!
+                {isPaired ? 'Alerts are turned on!' : 'Alerts ready for this device'}
               </p>
               <p className="mt-1 text-xs text-[#6D5160]">
-                You&apos;ll get instant notifications even when Closer is closed.
+                {isPaired
+                  ? `You'll get instant notifications when ${partnerName || 'your partner'} writes while Closer is closed.`
+                  : 'Pair with your partner first — once connected, you can send a test notification and receive live alerts.'}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void handleTest()}
-              className="closer-gradient inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white shadow-md transition active:scale-[0.98] disabled:opacity-60"
-            >
-              <Send className="h-3.5 w-3.5" />
-              {busy ? 'Sending…' : 'Send Test Notification'}
-            </button>
+            {isPaired ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleTest()}
+                className="closer-gradient inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white shadow-md transition active:scale-[0.98] disabled:opacity-60"
+              >
+                <Send className="h-3.5 w-3.5" />
+                {busy ? 'Sending…' : 'Send Test Notification'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPairing();
+                }}
+                className="closer-gradient inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-bold text-white shadow-md transition active:scale-[0.98]"
+              >
+                Pair with Your Partner First
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}

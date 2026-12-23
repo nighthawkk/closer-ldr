@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X, Copy, Check, Heart, Sparkles, ExternalLink, LogIn } from 'lucide-react';
+import { X, Copy, Check, Heart, Sparkles, ExternalLink, LogIn, Link2 } from 'lucide-react';
 import type { Couple, UserProfile } from '../types';
 import { getStandaloneUrl, isEmbeddedFrame } from '../lib/firebase';
 import { guessBrowserTimezone, shortCityFromTz } from '../lib/time';
 import { TIMEZONE_OPTIONS } from '../data/prompts';
+import { buildAppUrl } from './InstallAppModal';
 
 interface PairingSheetProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface PairingSheetProps {
   userName: string;
   me: UserProfile;
   couple: Couple | null;
+  pendingJoinCode?: string;
   authNotice: { message: string; needsExternalBrowser?: boolean } | null;
   onGoogleSignIn: () => Promise<void>;
   onCreateSpace: (payload: {
@@ -52,6 +54,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   userName,
   me,
   couple,
+  pendingJoinCode,
   authNotice,
   onGoogleSignIn,
   onCreateSpace,
@@ -60,7 +63,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   onUpdateSpaceAndProfile,
 }) => {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const [mode, setMode] = useState<'create' | 'join'>('create');
+  const [mode, setMode] = useState<'create' | 'join'>(pendingJoinCode ? 'join' : 'create');
   const [pairedTab, setPairedTab] = useState<'settings' | 'code'>('settings');
   const [spaceName, setSpaceName] = useState('');
   const [displayName, setDisplayName] = useState(userName || '');
@@ -74,7 +77,7 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   );
   const [timezone, setTimezone] = useState(() => guessBrowserTimezone());
   const [city, setCity] = useState(() => shortCityFromTz(guessBrowserTimezone()));
-  const [inviteCode, setInviteCode] = useState('');
+  const [inviteCode, setInviteCode] = useState((pendingJoinCode || '').toUpperCase());
 
   // Edit Space & Profile state (when already paired/created)
   const [editSpaceName, setEditSpaceName] = useState(couple?.name || '');
@@ -90,12 +93,17 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
     setPairedTab(couple && couple.memberIds.length >= 2 ? 'settings' : 'code');
-  }, [open, couple?.coupleId, couple?.memberIds.length]);
+    if (!couple && pendingJoinCode) {
+      setMode('join');
+      setInviteCode(pendingJoinCode.toUpperCase());
+    }
+  }, [open, couple?.coupleId, couple?.memberIds.length, pendingJoinCode]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,6 +130,17 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
       setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!couple?.inviteCode) return;
+    try {
+      await navigator.clipboard.writeText(buildAppUrl(couple.inviteCode));
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setCopiedLink(false);
     }
   };
 
@@ -242,6 +261,11 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
 
         {!signedIn ? (
           <div className="space-y-4">
+            {pendingJoinCode && (
+              <div className="rounded-2xl border border-[#F3CCD6] bg-[#FFF2F5] px-3.5 py-2.5 text-center text-xs text-[#8D3B53]">
+                Joining invite code <strong className="tracking-wider text-[#C94D6E]">{pendingJoinCode}</strong> — sign in to connect!
+              </div>
+            )}
             <div className="closer-soft-grad rounded-3xl p-4 text-center">
               <Sparkles className="mx-auto mb-2 h-6 w-6 text-[#E56B8A]" />
               <p className="text-sm leading-relaxed text-[#583D4D]">
@@ -465,13 +489,27 @@ export const PairingSheet: React.FC<PairingSheetProps> = ({
                       ? 'Both hearts are connected and synced live 💕'
                       : 'Send this code to your partner so they can join your space!'}
                   </p>
-                  <button
-                    onClick={handleCopy}
-                    className="closer-gradient mt-4 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-95"
-                  >
-                    {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copied ? 'Copied!' : 'Copy Invite Code'}
-                  </button>
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="closer-gradient inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-95"
+                    >
+                      {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                      {copiedLink ? 'Invite Link Copied!' : 'Copy Invite Link'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      className="inline-flex items-center justify-center gap-2 rounded-full border border-[#F2D6DE] bg-white px-4 py-2.5 text-xs font-bold text-[#C94D6E] transition active:scale-95"
+                    >
+                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      {copied ? 'Code Copied!' : 'Copy Code'}
+                    </button>
+                  </div>
+                  <p className="mt-3 text-[11px] leading-snug text-[#8C6D7E]">
+                    Tip: ask your partner to open the link in <strong>Safari</strong> or <strong>Chrome</strong> (not inside WhatsApp/IG) before adding to their Home Screen.
+                  </p>
                 </div>
                 <button
                   onClick={onClose}

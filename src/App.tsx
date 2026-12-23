@@ -29,6 +29,9 @@ import {
   Sun,
   Bell,
   BellRing,
+  ExternalLink,
+  Copy,
+  X,
 } from 'lucide-react';
 import {
   auth,
@@ -75,7 +78,7 @@ import { GamesTab } from './components/GamesTab';
 import { UsTab } from './components/UsTab';
 import { MemoriesTab } from './components/MemoriesTab';
 import { PairingSheet } from './components/PairingSheet';
-import { InstallAppModal } from './components/InstallAppModal';
+import { buildAppUrl, detectInstallContext, InstallAppModal } from './components/InstallAppModal';
 import { NotificationModal } from './components/NotificationModal';
 import { AdminStatsView } from './components/AdminStatsView';
 import { FloatingHearts, type HeartBurstItem } from './components/FloatingHearts';
@@ -91,7 +94,7 @@ const PREVIEW_ME: UserProfile = {
 
 const PREVIEW_PARTNER: UserProfile = {
   uid: 'preview-partner',
-  displayName: 'Your Love',
+  displayName: 'Partner',
   photoURL: '',
   timezone: 'Europe/London',
   city: 'London',
@@ -102,7 +105,7 @@ const PREVIEW_NOTES: LoveNote[] = [
   {
     id: 'p1',
     authorId: 'preview-partner',
-    authorName: 'Your Love',
+    authorName: 'Partner',
     text: 'Counting down every sunrise until I finally get to steal your hoodie again 💕',
     color: 'blush',
     pinned: true,
@@ -120,7 +123,7 @@ const PREVIEW_NOTES: LoveNote[] = [
   {
     id: 'p3',
     authorId: 'preview-partner',
-    authorName: 'Your Love',
+    authorName: 'Partner',
     text: 'Sending you a giant hug and a virtual iced latte right through this screen.',
     color: 'lavender',
     pinned: false,
@@ -188,6 +191,44 @@ const PREVIEW_DAILY: DailyPrompt[] = [
   },
 ];
 
+const PENDING_JOIN_KEY = 'closer_pending_join_code';
+
+function initialJoinCodeFromUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = (new URLSearchParams(window.location.search).get('join') || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+    if (raw.length >= 4) {
+      window.localStorage.setItem(PENDING_JOIN_KEY, raw);
+      return raw;
+    }
+    const saved = (window.localStorage.getItem(PENDING_JOIN_KEY) || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+    return saved.length >= 4 ? saved : '';
+  } catch {
+    return '';
+  }
+}
+
+function clearPendingJoinCode() {
+  try {
+    window.localStorage.removeItem(PENDING_JOIN_KEY);
+    const u = new URL(window.location.href);
+    if (u.searchParams.has('join')) {
+      u.searchParams.delete('join');
+      window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+    }
+  } catch {
+    // ignore URL/storage errors
+  }
+}
+
 function initialTabFromUrl(): TabId {
   const param = new URLSearchParams(window.location.search).get('tab');
   if (param === 'notes' || param === 'games' || param === 'us' || param === 'memories') {
@@ -207,6 +248,8 @@ function isAdminRouteFromUrl(): boolean {
 export default function App() {
   const [tab, setTab] = useState<TabId>(initialTabFromUrl);
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminRouteFromUrl);
+  const [pendingJoinCode, setPendingJoinCode] = useState<string>(initialJoinCodeFromUrl);
+  const [inAppDismissed, setInAppDismissed] = useState(false);
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -914,10 +957,37 @@ export default function App() {
     { id: 'memories', label: 'Jar', icon: Camera },
   ];
 
+  const pairingState: 'demo' | 'waiting' | 'paired' =
+    fbUser && couple && couple.memberIds.length >= 2
+      ? 'paired'
+      : fbUser && couple
+        ? 'waiting'
+        : 'demo';
+  const partnerFirstName = activePartner?.displayName?.trim().split(' ')[0] || 'Partner';
+  const installCtx = detectInstallContext();
+  const showInAppBanner = !isAdminRoute && installCtx.isInAppBrowser && !installCtx.isStandalone && !inAppDismissed;
+
+  useEffect(() => {
+    if (couple && pendingJoinCode) {
+      clearPendingJoinCode();
+      setPendingJoinCode('');
+    }
+  }, [couple, pendingJoinCode]);
+
+  const handleCopyCurrentInviteUrl = async () => {
+    const url = buildAppUrl(pendingJoinCode || couple?.inviteCode || undefined);
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Link copied! Paste it in Safari or Chrome');
+    } catch {
+      showToast('Copy the link from the menu to open in browser');
+    }
+  };
+
   return (
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col px-4 pt-[max(16px,env(safe-area-inset-top))] pb-28">
       {/* Top Romantic Header */}
-      <header className="mb-4 flex items-center justify-between">
+      <header className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="closer-gradient flex h-10 w-10 items-center justify-center rounded-2xl shadow-sm">
             <Heart className="h-5 w-5 fill-white text-white" />
@@ -989,6 +1059,90 @@ export default function App() {
         </div>
       </header>
 
+      {/* Persistent Demo / Waiting / Paired Status Bar (visible on every tab) */}
+      {!isAdminRoute && authReady && (
+        <div className="mb-3 space-y-2">
+          <button
+            type="button"
+            onClick={() => setPairingOpen(true)}
+            className={`flex w-full items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-left text-[11px] font-semibold transition active:scale-[0.99] ${
+              pairingState === 'paired'
+                ? 'border-[#BDE8D6] bg-[#ECFAF4] text-[#3F7A70]'
+                : pairingState === 'waiting'
+                  ? 'border-[#DDD3FA] bg-[#F5F0FF] text-[#5B459E]'
+                  : 'border-[#F3CCD6] bg-[#FFF2F5] text-[#8D3B53]'
+            }`}
+          >
+            <span className="inline-flex min-w-0 items-center gap-2 truncate">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  pairingState === 'paired'
+                    ? 'bg-[#3F7A70]'
+                    : pairingState === 'waiting'
+                      ? 'bg-[#7D64C4]'
+                      : 'bg-[#E56B8A]'
+                }`}
+              />
+              {pairingState === 'paired' ? (
+                <span className="truncate">
+                  Paired live with <strong>{partnerFirstName}</strong>
+                </span>
+              ) : pairingState === 'waiting' ? (
+                <span className="truncate">
+                  Waiting for partner · Code <strong>{couple?.inviteCode}</strong>
+                </span>
+              ) : pendingJoinCode ? (
+                <span className="truncate">
+                  Invite <strong>{pendingJoinCode}</strong> ready · Demo until you join
+                </span>
+              ) : (
+                <span className="truncate">Demo mode · Not paired yet</span>
+              )}
+            </span>
+            <span className="shrink-0 font-bold underline decoration-current/40 underline-offset-2">
+              {pairingState === 'paired'
+                ? 'Space'
+                : pairingState === 'waiting'
+                  ? 'Share'
+                  : pendingJoinCode
+                    ? 'Join'
+                    : fbUser
+                      ? 'Pair'
+                      : 'Sign in'}
+            </span>
+          </button>
+
+          {showInAppBanner && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#E5D7FA] bg-[#F5F0FF] px-3 py-2 text-[11px] text-[#5B459E]">
+              <span className="flex min-w-0 items-start gap-2">
+                <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span className="leading-snug">
+                  Open in <strong>Safari</strong> or <strong>Chrome</strong> before adding to your Home Screen
+                  {pendingJoinCode ? ' so your invite stays filled.' : '.'}
+                </span>
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCurrentInviteUrl()}
+                  className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-[#6D56B3] shadow-xs"
+                >
+                  <Copy className="h-3 w-3" /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInAppDismissed(true)}
+                  className="rounded-full p-1 text-[#7D64C4] opacity-75 hover:opacity-100"
+                  aria-label="Dismiss browser notice"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Content */}
       <main className="flex-1">
         {isAdminRoute ? (
@@ -1024,9 +1178,12 @@ export default function App() {
           <NotesTab
             currentUid={fbUser?.uid || 'preview-me'}
             spaceName={couple?.name || 'Closer'}
+            pairingState={pairingState}
+            partnerName={partnerFirstName}
             notes={activeNotes}
             strokes={strokes}
             darkMode={darkMode}
+            onOpenPairing={() => setPairingOpen(true)}
             onAddNote={handleAddNote}
             onTogglePin={handleTogglePin}
             onToggleLove={handleToggleLove}
@@ -1037,7 +1194,7 @@ export default function App() {
           <GamesTab
             currentUid={fbUser?.uid || 'preview-me'}
             myName={activeMe.displayName}
-            partnerName={activePartner?.displayName || 'Your Love'}
+            partnerName={activePartner?.displayName || 'Partner'}
             spaceName={couple?.name || 'Closer'}
             hasPartner={Boolean(couple && couple.memberIds.length >= 2)}
             games={games}
@@ -1047,7 +1204,7 @@ export default function App() {
         ) : tab === 'us' ? (
           <UsTab
             currentUid={fbUser?.uid || 'preview-me'}
-            partnerName={activePartner?.displayName || 'Your Love'}
+            partnerName={activePartner?.displayName || 'Partner'}
             couple={couple}
             dailyPrompts={activeDaily}
             milestones={activeMilestones}
@@ -1113,6 +1270,7 @@ export default function App() {
         userName={activeMe.displayName}
         me={activeMe}
         couple={couple}
+        pendingJoinCode={pendingJoinCode}
         authNotice={authNotice}
         onGoogleSignIn={handleGoogleSignIn}
         onOpenInstall={(platform) => {
@@ -1126,6 +1284,8 @@ export default function App() {
         }}
         onJoinSpace={async (payload) => {
           await joinCoupleSpace(payload);
+          clearPendingJoinCode();
+          setPendingJoinCode('');
           triggerHeartBurst('💗');
           showToast('Connected! Both hearts are synced.');
         }}
@@ -1136,6 +1296,7 @@ export default function App() {
       <InstallAppModal
         open={installModal.open}
         initialPlatform={installModal.platform}
+        pendingJoinCode={pendingJoinCode}
         onClose={() => setInstallModal({ open: false })}
       />
 
@@ -1144,9 +1305,12 @@ export default function App() {
         open={notifOpen}
         onClose={() => setNotifOpen(false)}
         signedIn={Boolean(fbUser)}
+        isPaired={pairingState === 'paired'}
+        partnerName={partnerFirstName}
         pushEnabled={pushEnabled}
         onPushEnabledChange={setPushEnabled}
         onOpenSignIn={() => setPairingOpen(true)}
+        onOpenPairing={() => setPairingOpen(true)}
         onOpenInstallIOS={() => setInstallModal({ open: true, platform: 'ios' })}
         onToast={showToast}
       />

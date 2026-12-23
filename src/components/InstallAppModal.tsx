@@ -6,11 +6,15 @@ export interface InstallContext {
   isAndroid: boolean;
   isStandalone: boolean;
   isSafari: boolean;
+  isInAppBrowser: boolean;
 }
+
+const IN_APP_BROWSER_RE =
+  /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Snapchat|Line\/|Reddit|Twitter|TikTok|BytedanceWebview|Musical\.ly|MicroMessenger|Telegram|; wv\)/i;
 
 export function detectInstallContext(): InstallContext {
   if (typeof window === 'undefined') {
-    return { isIOS: false, isAndroid: false, isStandalone: false, isSafari: false };
+    return { isIOS: false, isAndroid: false, isStandalone: false, isSafari: false, isInAppBrowser: false };
   }
   const ua = window.navigator.userAgent || '';
   const isIPadOS = window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1;
@@ -19,22 +23,38 @@ export function detectInstallContext(): InstallContext {
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const isInAppBrowser = IN_APP_BROWSER_RE.test(ua);
   const isSafari =
     isIOS &&
     /Safari/i.test(ua) &&
-    !/CriOS|FxiOS|OPiOS|EdgiOS|Instagram|FBAN|FBAV|WhatsApp|Snapchat|Line/i.test(ua);
-  return { isIOS, isAndroid, isStandalone, isSafari };
+    !/CriOS|FxiOS|OPiOS|EdgiOS/i.test(ua) &&
+    !isInAppBrowser;
+  return { isIOS, isAndroid, isStandalone, isSafari, isInAppBrowser };
+}
+
+export function buildAppUrl(inviteCode?: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://closer-ldr-app.cloud.run';
+  const cleanCode = (inviteCode || '').trim().toUpperCase();
+  if (cleanCode) {
+    return `${origin}/?join=${encodeURIComponent(cleanCode)}`;
+  }
+  return origin;
 }
 
 interface InstallAppModalProps {
   open: boolean;
   initialPlatform?: 'ios' | 'android';
+  pendingJoinCode?: string;
   onClose: () => void;
 }
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   open,
   initialPlatform,
+  pendingJoinCode,
   onClose,
 }) => {
   const ctx = detectInstallContext();
@@ -51,7 +71,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
 
   if (!open) return null;
 
-  const appUrl = 'https://closer-ldr-app.cloud.run';
+  const appUrl = buildAppUrl(pendingJoinCode);
 
   const handleCopy = async () => {
     try {

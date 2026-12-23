@@ -6,7 +6,6 @@ import {
   Moon,
   Sparkles,
   Send,
-  Link2,
   Gamepad2,
   StickyNote,
   Camera,
@@ -692,10 +691,36 @@ export const HomeTab: React.FC<HomeTabProps> = ({
               ))}
             </div>
 
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3 flex items-center justify-between gap-2 px-0.5">
+              {couple && couple.memberIds.length >= 2 ? (
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#3F7A70]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#3F7A70]" />
+                  Sending live to {partner?.displayName?.trim().split(' ')[0] || 'your partner'}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenPairing}
+                  className="inline-flex items-center gap-1.5 text-left text-[11px] font-semibold text-[#C94D6E] underline decoration-[#E5B8C6] underline-offset-2"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#E56B8A]" />
+                  {signedIn && couple
+                    ? 'Waiting for partner — tap to share invite'
+                    : 'Demo mode — sign in & pair to send'}
+                </button>
+              )}
+            </div>
+
+            <div className="mt-2 flex items-center gap-2">
               <input
                 value={customPing}
                 onChange={(e) => setCustomPing(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && sending === null) {
+                    e.preventDefault();
+                    void handlePing('missyou', 'Just wanted to say I miss you so much!');
+                  }
+                }}
                 maxLength={140}
                 placeholder="Add a sweet little whisper…"
                 className="flex-1 rounded-2xl border border-[#F2D6DE] bg-[#FFF9FA] px-3.5 py-2.5 text-xs outline-none focus:border-[#E56B8A]"
@@ -806,37 +831,6 @@ export const HomeTab: React.FC<HomeTabProps> = ({
                 {installCtx.isIOS
                   ? '3 quick taps in Safari · Opens fullscreen like an app'
                   : 'Android .apk + widget, or iPhone Home Screen'}
-              </p>
-            </div>
-          </div>
-          <ChevronRight className="h-4 w-4 text-[#B694A6]" />
-        </button>
-      )}
-
-      {/* Pairing prompt strip */}
-      {(!signedIn || !couple || couple.memberIds.length < 2) && (
-        <button
-          onClick={onOpenPairing}
-          className="closer-card flex w-full items-center justify-between rounded-3xl px-4 py-3 text-left transition active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-3">
-            <span className="closer-lavender-grad flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-white">
-              <Link2 className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-xs font-bold text-[#34222E]">
-                {!signedIn
-                  ? 'Preview mode — Sign in to save & sync live'
-                  : !couple
-                    ? 'Create or join your couple space'
-                    : `Invite code: ${couple.inviteCode} (waiting for partner)`}
-              </p>
-              <p className="text-[11px] text-[#7C6372]">
-                {!signedIn
-                  ? 'Tap to sign in with Google and connect two phones'
-                  : !couple
-                    ? 'Pair with a cute 6-character code'
-                    : 'Tap to copy & send to your favorite person'}
               </p>
             </div>
           </div>

@@ -8,9 +8,12 @@ import { ShareStoryModal } from './ShareStoryModal';
 interface NotesTabProps {
   currentUid: string;
   spaceName: string;
+  pairingState: 'demo' | 'waiting' | 'paired';
+  partnerName?: string;
   notes: LoveNote[];
   strokes: DoodleStroke[];
   darkMode?: boolean;
+  onOpenPairing: () => void;
   onAddNote: (text: string, color: NoteColor) => Promise<void>;
   onTogglePin: (note: LoveNote) => Promise<void>;
   onToggleLove: (note: LoveNote) => Promise<void>;
@@ -31,9 +34,12 @@ const INK_COLORS = ['#E56B8A', '#9B89D9', '#F28C82', '#4E9E8B', '#E5B24C', '#342
 export const NotesTab: React.FC<NotesTabProps> = ({
   currentUid,
   spaceName,
+  pairingState,
+  partnerName,
   notes,
   strokes,
   darkMode = false,
+  onOpenPairing,
   onAddNote,
   onTogglePin,
   onToggleLove,
@@ -202,7 +208,26 @@ export const NotesTab: React.FC<NotesTabProps> = ({
               placeholder="Write a sweet sticky note for your person…"
               className="font-hand w-full resize-none rounded-2xl bg-[#FFF9FA] p-3 text-xl leading-snug text-[#34222E] placeholder:text-[#B597A6] outline-none"
             />
-            <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+              {pairingState === 'paired' ? (
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#3F7A70]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#3F7A70]" />
+                  Sending live to {partnerName?.trim().split(' ')[0] || 'your partner'}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenPairing}
+                  className="inline-flex items-center gap-1.5 text-left text-[11px] font-semibold text-[#C94D6E] underline decoration-[#E5B8C6] underline-offset-2"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#E56B8A]" />
+                  {pairingState === 'waiting'
+                    ? 'Waiting for partner — tap to share invite'
+                    : 'Demo mode — sign in & pair to send'}
+                </button>
+              )}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {NOTE_PALETTE.map((c) => (
                   <button
